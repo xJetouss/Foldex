@@ -7,4 +7,4 @@ foreach ($f in $args) {
   Copy-Item -LiteralPath $f -Destination $ziel
   $n++
 }
-"$n Kopie(n) mit Datum $d angelegt"
+"$n copy(ies) with date $d created"

@@ -185,7 +185,7 @@ impl PdfView {
                     if ui.button(format!("Text von Seite {}", cur + 1)).clicked() {
                         send(Req::Text(Some(cur)));
                     }
-                    if ui.button("Text aller Seiten").clicked() {
+                    if ui.button(crate::i18n::tr("Text aller Seiten")).clicked() {
                         send(Req::Text(None));
                     }
                     if ui.button(format!("Seite {} als Bild", cur + 1)).clicked() {

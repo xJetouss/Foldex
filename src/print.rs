@@ -656,7 +656,7 @@ impl PrintWin {
                 ui.allocate_ui_at_rect(right, |ui| {
                     ui.set_width(right.width());
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Drucken").size(22.0).strong().color(th.text));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Drucken")).size(22.0).strong().color(th.text));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
                             if resp.hovered() {
@@ -666,7 +666,7 @@ impl PrintWin {
                             let s = Stroke::new(1.6, th.sub);
                             ui.painter().line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], s);
                             ui.painter().line_segment([c + vec2(5.0, -5.0), c + vec2(-5.0, 5.0)], s);
-                            if resp.on_hover_text("Schließen (Esc)").clicked() && !busy {
+                            if resp.on_hover_text(crate::i18n::tr("Schließen (Esc)")).clicked() && !busy {
                                 close = true;
                             }
                         });
@@ -678,7 +678,7 @@ impl PrintWin {
                     ui.add_enabled_ui(!busy, |ui| {
                         label(ui, th, "Drucker");
                         if self.printers.is_empty() {
-                            ui.label(egui::RichText::new("Kein Drucker gefunden").color(th.danger));
+                            ui.label(egui::RichText::new(crate::i18n::tr("Kein Drucker gefunden")).color(th.danger));
                         } else {
                             let cur = self.printers[self.printer.min(self.printers.len() - 1)].clone();
                             egui::ComboBox::from_id_salt("drucker").width(right.width()).height(300.0).selected_text(egui::RichText::new(cur).size(13.5)).show_ui(ui, |ui| {
@@ -778,7 +778,7 @@ impl PrintWin {
                             None => close = true,
                         }
                     }
-                    let pb = egui::Button::new(egui::RichText::new("Drucken").size(14.0).strong().color(if can { th.on_accent() } else { th.sub })).fill(if can { th.accent } else { th.field }).rounding(10.0);
+                    let pb = egui::Button::new(egui::RichText::new(crate::i18n::tr("Drucken")).size(14.0).strong().color(if can { th.on_accent() } else { th.sub })).fill(if can { th.accent } else { th.field }).rounding(10.0);
                     if ui.put(print_r, pb).clicked() && can {
                         self.start(ctx);
                     }

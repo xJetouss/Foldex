@@ -460,7 +460,7 @@ impl ImageEditor {
                     let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                     ui.label(egui::RichText::new(name).strong());
                     if self.modified {
-                        ui.label(egui::RichText::new(" ●").color(th.accent)).on_hover_text("Ungespeicherte Änderungen");
+                        ui.label(egui::RichText::new(" ●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
                     }
                     ui.add_space(10.0);
                     sep(ui, th);
@@ -668,8 +668,8 @@ impl ImageEditor {
             // Farbfelder übereinander versetzt wie in Bildprogrammen; Klick öffnet die Farbwahl
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.color_edit_button_srgba(&mut self.color).on_hover_text("Farbe");
-                    ui.color_edit_button_srgba(&mut self.color2).on_hover_text("Zweitfarbe (Füllung von Formen)");
+                    ui.color_edit_button_srgba(&mut self.color).on_hover_text(crate::i18n::tr("Farbe"));
+                    ui.color_edit_button_srgba(&mut self.color2).on_hover_text(crate::i18n::tr("Zweitfarbe (Füllung von Formen)"));
                 });
                 if edicons::btn(ui, th, E::Swap, "Farben tauschen (X)", true).clicked() {
                     std::mem::swap(&mut self.color, &mut self.color2);
@@ -710,7 +710,7 @@ impl ImageEditor {
                 section(ui, th, "img_size", E::Resize, "Größe", false, |ui| self.image_ui(ui, th));
                 section(ui, th, "img_save", E::Save, "Speichern", false, |ui| {
                     ui.add(egui::Slider::new(&mut self.jpeg_q, 40..=100).text("JPEG-Qualität"));
-                    ui.label(egui::RichText::new("PNG, WebP und TIFF behalten Durchsichtigkeit; JPEG und BMP bekommen weißen Hintergrund.").size(11.0).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("PNG, WebP und TIFF behalten Durchsichtigkeit; JPEG und BMP bekommen weißen Hintergrund.")).size(11.0).color(th.sub));
                 });
             });
         });
@@ -731,7 +731,7 @@ impl ImageEditor {
             }
             Tool::Rect | Tool::Ellipse => {
                 ui.add(egui::Slider::new(&mut self.size, 1.0..=200.0).logarithmic(true).text("Randstärke"));
-                ui.checkbox(&mut self.filled, "Gefüllt (Zweitfarbe)");
+                ui.checkbox(&mut self.filled, crate::i18n::tr("Gefüllt (Zweitfarbe)"));
             }
             Tool::Fill => {
                 ui.add(egui::Slider::new(&mut self.tolerance, 0.0..=255.0).text("Toleranz"));
@@ -741,18 +741,18 @@ impl ImageEditor {
             }
             Tool::Text => {
                 ui.add(egui::Slider::new(&mut self.font_px, 8.0..=400.0).logarithmic(true).text("Schriftgröße"));
-                ui.add(egui::TextEdit::multiline(&mut self.text).desired_rows(3).desired_width(f32::INFINITY).hint_text("Text …"));
+                ui.add(egui::TextEdit::multiline(&mut self.text).desired_rows(3).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Text …")));
                 let can = self.text_at.is_some() && !self.text.trim().is_empty();
                 ui.horizontal(|ui| {
                     if edicons::labeled(ui, th, E::Check, "Einfügen", "Text ins Bild setzen", can, true).clicked() {
                         self.place_text();
                     }
                     if self.text_at.is_none() {
-                        ui.label(egui::RichText::new("Erst ins Bild klicken").color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Erst ins Bild klicken")).color(th.sub));
                     }
                 });
                 if self.font.is_none() {
-                    ui.label(egui::RichText::new("Keine Schrift gefunden").color(th.danger));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Keine Schrift gefunden")).color(th.danger));
                 }
             }
             Tool::Crop => {
@@ -875,38 +875,38 @@ impl ImageEditor {
             if edicons::btn(ui, th, E::Undo, "Regler zurücksetzen", changed).clicked() {
                 self.adjust = Adjust::default();
             }
-            ui.checkbox(&mut self.adj_preview, "Vorschau");
+            ui.checkbox(&mut self.adj_preview, crate::i18n::tr("Vorschau"));
         });
     }
 
     fn filters_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             let mut f: Option<fn(&mut RgbaImage)> = None;
-            if ui.button("Graustufen").clicked() {
+            if ui.button(crate::i18n::tr("Graustufen")).clicked() {
                 f = Some(|i| per_px(i, |p| {
                     let l = luma(p);
                     [l, l, l]
                 }));
             }
-            if ui.button("Sepia").clicked() {
+            if ui.button(crate::i18n::tr("Sepia")).clicked() {
                 f = Some(|i| per_px(i, |p| [0.393 * p[0] + 0.769 * p[1] + 0.189 * p[2], 0.349 * p[0] + 0.686 * p[1] + 0.168 * p[2], 0.272 * p[0] + 0.534 * p[1] + 0.131 * p[2]]));
             }
-            if ui.button("Invertieren").clicked() {
+            if ui.button(crate::i18n::tr("Invertieren")).clicked() {
                 f = Some(|i| per_px(i, |p| [1.0 - p[0], 1.0 - p[1], 1.0 - p[2]]));
             }
-            if ui.button("Auto-Kontrast").clicked() {
+            if ui.button(crate::i18n::tr("Auto-Kontrast")).clicked() {
                 f = Some(auto_contrast);
             }
-            if ui.button("Auto-Weißabgleich").clicked() {
+            if ui.button(crate::i18n::tr("Auto-Weißabgleich")).clicked() {
                 f = Some(auto_white);
             }
-            if ui.button("Schärfen").clicked() {
+            if ui.button(crate::i18n::tr("Schärfen")).clicked() {
                 f = Some(|i| unsharp(i, 1.0, 1.5));
             }
-            if ui.button("Weichzeichnen").clicked() {
+            if ui.button(crate::i18n::tr("Weichzeichnen")).clicked() {
                 f = Some(|i| box_blur(i, 3));
             }
-            if ui.button("Posterisieren").clicked() {
+            if ui.button(crate::i18n::tr("Posterisieren")).clicked() {
                 f = Some(|i| per_px(i, |p| p.map(|c| (c * 5.0).round() / 5.0)));
             }
             if let Some(f) = f {
@@ -921,13 +921,13 @@ impl ImageEditor {
         // Bildgröße
         let (w0, h0) = (self.w, self.h);
         let rs = self.resize.get_or_insert((w0, h0, true));
-        ui.label(egui::RichText::new("Bildgröße").color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Bildgröße")).color(th.sub));
         ui.horizontal(|ui| {
             let (mut w, mut h) = (rs.0, rs.1);
             let cw = ui.add(egui::DragValue::new(&mut w).range(1..=16384).suffix(" px")).changed();
             ui.label("×");
             let ch = ui.add(egui::DragValue::new(&mut h).range(1..=16384).suffix(" px")).changed();
-            ui.checkbox(&mut rs.2, "Verhältnis").on_hover_text("Seitenverhältnis beibehalten");
+            ui.checkbox(&mut rs.2, crate::i18n::tr("Verhältnis")).on_hover_text(crate::i18n::tr("Seitenverhältnis beibehalten"));
             if rs.2 && cw {
                 h = ((w as f32 * h0 as f32 / w0 as f32).round() as u32).max(1);
             } else if rs.2 && ch {
@@ -952,7 +952,7 @@ impl ImageEditor {
         ui.add_space(6.0);
         // Arbeitsfläche (mittig, neu = durchsichtig)
         let cv = self.canvas.get_or_insert((w0, h0));
-        ui.label(egui::RichText::new("Arbeitsfläche (mittig)").color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Arbeitsfläche (mittig)")).color(th.sub));
         ui.horizontal(|ui| {
             ui.add(egui::DragValue::new(&mut cv.0).range(1..=16384).suffix(" px"));
             ui.label("×");
@@ -1583,7 +1583,7 @@ impl ImageEditor {
             ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(140));
         });
         let (mut go, mut no) = (false, ctx.input(|i| i.key_pressed(Key::Escape)));
-        egui::Window::new("imgedit_ai_ask")
+        egui::Window::new(crate::i18n::tr("imgedit_ai_ask"))
             .title_bar(false)
             .resizable(false)
             .collapsible(false)
@@ -1595,7 +1595,7 @@ impl ImageEditor {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
                     edicons::draw(ui.painter(), r, E::Sparkle, th.accent);
-                    ui.label(egui::RichText::new("KI-Modelle benötigt").size(17.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("KI-Modelle benötigt")).size(17.0).strong());
                 });
                 ui.add_space(4.0);
                 ui.label(format!("Für „{what}“ fehlen noch:"));
@@ -1612,7 +1612,7 @@ impl ImageEditor {
                     }
                     ui.separator();
                     ui.horizontal(|ui| {
-                        ui.label("Zusammen");
+                        ui.label(crate::i18n::tr("Zusammen"));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(egui::RichText::new(format!("{mb} MB")).strong());
                         });
@@ -1642,7 +1642,7 @@ impl ImageEditor {
     /// KI-Bearbeitung: schreiben, was sich ändern soll – ein lokales Bearbeitungsmodell setzt es um
     fn text_edit_ui(&mut self, ui: &mut egui::Ui, th: &Theme) {
         use crate::localllm as ll;
-        ui.label(egui::RichText::new("Beschreibe, was sich ändern soll – z. B. „mach daraus ein Ölgemälde“, „Himmel bei Sonnenuntergang“, „entferne die Person links“. Englisch klappt meist am besten.").size(11.5).color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Beschreibe, was sich ändern soll – z. B. „mach daraus ein Ölgemälde“, „Himmel bei Sonnenuntergang“, „entferne die Person links“. Englisch klappt meist am besten.")).size(11.5).color(th.sub));
         ui.horizontal_wrapped(|ui| {
             for (i, m) in ll::EDIT.iter().enumerate() {
                 let tip = format!("{}\n{} · {}", m.desc, crate::localui::gb(m.total_mb() as u64), m.fit().label());
@@ -1653,7 +1653,7 @@ impl ImageEditor {
         });
         let m = &ll::EDIT[self.txt_model.min(ll::EDIT.len() - 1)];
         if m.installed() {
-            let r = ui.add(egui::TextEdit::multiline(&mut self.txt_prompt).desired_rows(3).desired_width(f32::INFINITY).hint_text("Was soll anders werden? (Strg+Enter)"));
+            let r = ui.add(egui::TextEdit::multiline(&mut self.txt_prompt).desired_rows(3).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Was soll anders werden? (Strg+Enter)")));
             let go = r.has_focus() && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter));
             let can = !self.ai_busy() && !self.txt_prompt.trim().is_empty();
             ui.horizontal(|ui| {
@@ -1681,7 +1681,7 @@ impl ImageEditor {
 
     /// Einstellungen und Aktionen des Werkzeugs „Objekte auswählen“
     fn objects_ui(&mut self, ui: &mut egui::Ui, th: &Theme) {
-        ui.label(egui::RichText::new("Objekt anklicken – jeder weitere Klick fügt Teile hinzu. Die Auswahl ist blau markiert.").size(11.5).color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Objekt anklicken – jeder weitere Klick fügt Teile hinzu. Die Auswahl ist blau markiert.")).size(11.5).color(th.sub));
         let free = !self.ai_busy();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -1732,7 +1732,7 @@ impl ImageEditor {
                 });
             }
         });
-        ui.checkbox(&mut self.obj_fill, "Beim Entfernen passenden Inhalt erzeugen (KI)");
+        ui.checkbox(&mut self.obj_fill, crate::i18n::tr("Beim Entfernen passenden Inhalt erzeugen (KI)"));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             if edicons::btn(ui, th, E::Copy, "Objekt kopieren (freigestellt)", bounds.is_some()).clicked() {
@@ -1783,7 +1783,7 @@ impl ImageEditor {
     /// KI-Filter (Kolorieren, Hintergrund unscharf) und die kombinierbare Kette
     fn ai_filters_ui(&mut self, ui: &mut egui::Ui, th: &Theme) {
         let free = !self.ai_busy();
-        ui.label(egui::RichText::new("Lokale KI").color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Lokale KI")).color(th.sub));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             if edicons::labeled(ui, th, E::Palette, "Kolorieren", "Schwarz-Weiß-Bild einfärben (KI, DeOldify)", free, false).clicked() {
@@ -1797,11 +1797,11 @@ impl ImageEditor {
     }
 
     fn chain_ui(&mut self, ui: &mut egui::Ui, th: &Theme) {
-        ui.label(egui::RichText::new("Schritte wählen – sie laufen nacheinander und lassen sich mit einem Schritt rückgängig machen.").size(11.0).color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Schritte wählen – sie laufen nacheinander und lassen sich mit einem Schritt rückgängig machen.")).size(11.0).color(th.sub));
         let c = &mut self.chain;
-        ui.checkbox(&mut c.colorize, "1  Schwarz-Weiß kolorieren");
+        ui.checkbox(&mut c.colorize, crate::i18n::tr("1  Schwarz-Weiß kolorieren"));
         ui.horizontal(|ui| {
-            ui.label("2  Hintergrund");
+            ui.label(crate::i18n::tr("2  Hintergrund"));
             for (b, l) in [(Bg::Keep, "lassen"), (Bg::Blur, "unscharf"), (Bg::Remove, "entfernen")] {
                 if ui.selectable_label(c.bg == b, l).clicked() {
                     c.bg = b;
@@ -1812,7 +1812,7 @@ impl ImageEditor {
             ui.add(egui::Slider::new(&mut c.blur, 1.0..=40.0).text("Unschärfe").fixed_decimals(0));
         }
         ui.horizontal(|ui| {
-            ui.label("3  Hochskalieren");
+            ui.label(crate::i18n::tr("3  Hochskalieren"));
             for (f, l) in [(1u32, "aus"), (2, "2×"), (4, "4×")] {
                 if ui.selectable_label(c.upscale == f, l).clicked() {
                     c.upscale = f;
@@ -1820,7 +1820,7 @@ impl ImageEditor {
             }
         });
         if c.upscale > 1 {
-            ui.checkbox(&mut c.drawing, "Zeichnung / Anime statt Foto");
+            ui.checkbox(&mut c.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
         }
         if c.bg != Bg::Keep {
             ui.label(egui::RichText::new(if self.mask.is_some() { "Hintergrund = alles außer dem ausgewählten Objekt" } else { "Hintergrund wird automatisch erkannt (oder vorher mit „Objekte auswählen“ festlegen)" }).size(11.0).color(th.sub));
@@ -1828,7 +1828,7 @@ impl ImageEditor {
         let c = self.chain;
         let too_big = c.upscale > 1 && self.w.max(self.h) * c.upscale > 16384;
         if too_big {
-            ui.label(egui::RichText::new("Zu groß zum Hochskalieren (höchstens 16384 px je Seite)").size(11.0).color(th.danger));
+            ui.label(egui::RichText::new(crate::i18n::tr("Zu groß zum Hochskalieren (höchstens 16384 px je Seite)")).size(11.0).color(th.danger));
         }
         let ok = !c.is_empty() && !too_big && !self.ai_busy();
         if edicons::labeled(ui, th, E::Sparkle, "Kette anwenden", &c.label(), ok, true).clicked() {
@@ -1839,7 +1839,7 @@ impl ImageEditor {
     /// KI-Hochskalieren unter „Größe“
     fn upscale_ui(&mut self, ui: &mut egui::Ui, th: &Theme) {
         ui.add_space(6.0);
-        ui.label(egui::RichText::new("KI-Hochskalieren (Real-ESRGAN, lokal)").color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("KI-Hochskalieren (Real-ESRGAN, lokal)")).color(th.sub));
         let mut f = self.chain.upscale.max(2);
         ui.horizontal(|ui| {
             for k in [2u32, 4] {
@@ -1849,10 +1849,10 @@ impl ImageEditor {
             }
         });
         self.chain.upscale = f;
-        ui.checkbox(&mut self.chain.drawing, "Zeichnung / Anime statt Foto");
+        ui.checkbox(&mut self.chain.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
         let fits = self.w.max(self.h) * f <= 16384;
         if !fits {
-            ui.label(egui::RichText::new("Zu groß (höchstens 16384 px je Seite)").size(11.0).color(th.danger));
+            ui.label(egui::RichText::new(crate::i18n::tr("Zu groß (höchstens 16384 px je Seite)")).size(11.0).color(th.danger));
         }
         if edicons::labeled(ui, th, E::Upscale, "Hochskalieren", "Mehr Bildpunkte mit echten Details statt nur Vergrößern (nutzt die Grafikkarte)", fits && !self.ai_busy(), true).clicked() {
             self.ai_start(AiTask::Chain(Chain { upscale: f, drawing: self.chain.drawing, ..Chain::default() }));
@@ -1924,7 +1924,7 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
         ui.ctx().data_mut(|d| d.insert_temp(msg_id, m));
     }
     let running = localai::install_status();
-    ui.label(egui::RichText::new("Lokale KI für den Bildeditor").size(14.5).strong());
+    ui.label(egui::RichText::new(crate::i18n::tr("Lokale KI für den Bildeditor")).size(14.5).strong());
     ui.label(egui::RichText::new(format!("Alles läuft auf diesem PC, kein Bild wird hochgeladen. Gespeichert in {}.", localai::dir().display())).size(12.0).color(th.sub));
     ui.add_space(6.0);
     let cat = localai::catalog();
@@ -1982,7 +1982,7 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
             } else {
                 ui.spinner();
             }
-            if ui.button("Abbrechen").clicked() {
+            if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                 localai::cancel_install();
             }
         });
@@ -2006,6 +2006,7 @@ fn sep(ui: &mut egui::Ui, th: &Theme) {
 
 /// aufklappbarer Abschnitt mit Icon in der Überschrift
 fn section(ui: &mut egui::Ui, th: &Theme, id: &str, e: E, title: &str, open: bool, body: impl FnOnce(&mut egui::Ui)) {
+    let title = crate::i18n::tr(title);
     let id = ui.make_persistent_id(id);
     egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
         .show_header(ui, |ui| edicons::heading(ui, th, e, title))

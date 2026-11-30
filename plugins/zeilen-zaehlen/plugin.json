@@ -1,15 +1,15 @@
 {
-  "name": "Zeilen zählen",
+  "name": "Count lines",
   "id": "zeilen-zaehlen",
   "version": "1.0",
   "author": "Foldex",
-  "description": "Zählt die Zeilen in Text- und Code-Dateien – einzeln und zusammen.",
+  "description": "Counts the lines in text and code files – each and in total.",
   "api": 1,
   "commands": [
     {
       "id": "zeilen",
-      "title": "Zeilen zählen",
-      "description": "Zeilen je Datei und gesamt",
+      "title": "Count lines",
+      "description": "Lines per file and in total",
       "when": [
         "file"
       ],

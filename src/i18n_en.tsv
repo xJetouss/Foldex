@@ -1,0 +1,837 @@
+   noch keine Gespräche in diesem Bereich	   no conversations in this area yet
+(vorhandene .gitignore bleibt unverändert)	(existing .gitignore stays unchanged)
++  Ordner hinzufügen …	+  Add folder …
++ Hinzufügen	+ Add
++ Konto	+ Account
++ Eigener Dienst	+ Custom service
+.gitignore bearbeiten	Edit .gitignore
+1  Schwarz-Weiß kolorieren	1  Colourise black & white
+2  Hintergrund	2  Background
+3  Hochskalieren	3  Upscale
+API-Schlüssel einfügen	Paste API key
+Abbrechen	Cancel
+Ablehnen	Decline
+Abmelden und Laufwerk entfernen	Sign out and remove drive
+Abmelden und aus Foldex entfernen	Sign out and remove from Foldex
+Abmelden und entfernen	Sign out and remove
+Abstand der Einträge in der Dateiliste	Spacing of entries in the file list
+Achtung: Agenten können damit beliebige Befehle ausführen.	Caution: agents can then run any command.
+Adressleiste bearbeiten	Edit address bar
+Agenten dürfen Befehle ausführen	Agents may run commands
+Agenten, eigene Modelle, Rechte	Agents, your own models, permissions
+Aktualisieren	Refresh
+Aktuellen Ordner anheften	Pin current folder
+Akzentfarbe	Accent colour
+Akzentfarbe des Themes verwenden	Use the theme's accent colour
+Alle Kacheln gleich groß	Make all tiles the same size
+Alle Kopien markieren	Select all copies
+Alle Tastenkürzel zurücksetzen	Reset all shortcuts
+Alle abbrechen	Cancel all
+Alle einblenden	Show all
+Alle entfernen	Remove all
+Alle stagen	Stage all
+Alle unstagen	Unstage all
+Alle verwerfen …	Discard all …
+Alle wählen	Select all
+Alle zeigen	Show all
+Alles auswählen	Select all
+Alles größer oder kleiner – Schrift, Symbole, Abstände	Everything bigger or smaller – text, icons, spacing
+Alles markieren	Select all
+Alles zurücksetzen	Reset everything
+Als JSON speichern, z. B. als Vorlage für ein eigenes Theme	Save as JSON, e.g. as a template for your own theme
+Als Modell für Chat und Explorer-KI hinzufügen	Add as model for chat and explorer AI
+Als Standard für dieses Profil	Default for this profile
+Als ZIP komprimieren	Compress as ZIP
+Als eigenen Tab lösen	Detach as its own tab
+Am Griff ziehen zum Sortieren, Schalter zum Ein-/Ausblenden. Änderungen gelten sofort.	Drag the handle to reorder, use the switch to show or hide. Changes apply immediately.
+An Schnellzugriff anheften	Pin to Quick access
+An WhatsApp senden	Send to WhatsApp
+An ein Gerät senden	Send to a device
+Andere App auswählen …	Choose another app …
+Andere Tabs schließen	Close other tabs
+Angefangene Dateien werden beim nächsten Mal fortgesetzt	Unfinished files resume next time
+Anhalten	Pause
+Animationen	Animations
+Anleitung (Plugin-API)	Guide (plugin API)
+Anmelden	Sign in
+Anpassen	Adjust
+Ansicht	View
+Ansicht teilen	Split view
+Ansicht teilen / Teilung aufheben	Split view / unsplit
+Ansicht: Details	View: details
+Ansicht: Große Symbole	View: large icons
+Ansicht: Kacheln	View: tiles
+Ansicht: Liste	View: list
+Ansicht: Raster	View: grid
+Anthropic-API oder OpenAI-kompatibel (LM Studio, Ollama, OpenAI, OpenRouter …). Schlüssel werden verschlüsselt gespeichert und nie exportiert.	Anthropic API or OpenAI-compatible (LM Studio, Ollama, OpenAI, OpenRouter …). Keys are stored encrypted and never exported.
+Anwenden	Apply
+APK (Android-Apps)	APK (Android apps)
+Arbeitsfläche (mittig)	Canvas (centred)
+Arbeitsfläche ändern	Change canvas
+Archive (ZIP, 7z …)	Archives (ZIP, 7z …)
+Auf civitai.com ansehen	View on civitai.com
+Auf ein Kürzel klicken und die neue Tastenkombination drücken. Esc bricht ab, Entf entfernt das Kürzel.	Click a shortcut and press the new key combination. Esc cancels, Del removes the shortcut.
+Aufnahme starten	Start recording
+Aus der Seitenleiste entfernen	Remove from sidebar
+Ausblenden	Hide
+Ausrichtung wechseln	Switch orientation
+Ausschneiden	Cut
+Ausschneiden (Strg+X)	Cut (Ctrl+X)
+Auswahl	Select
+Auswahl nach Regeln	Select by rules
+Auswahl nach Regeln …	Select by rules …
+Auswahl umkehren	Invert selection
+Auto-Kontrast	Auto contrast
+Auto-Weißabgleich	Auto white balance
+Automatisch	Automatic
+Bearbeiten	Edit
+Bearbeiten …	Edit …
+Bearbeitungsmodell löschen (mitbenutzte Zusatzdateien bleiben)	Delete editing model (shared extra files stay)
+Befehl oder Ordner suchen …	Search for a command or folder …
+Befehle im Hintergrund ausführen (Shell, Git, GitHub CLI) – riskante fragen immer	Run commands in the background (shell, Git, GitHub CLI) – risky ones always ask
+Befehle und ihre Tasten	Commands and their keys
+Befehle, Verlauf, Unterbefehle, Branches, Ordner und Dateien – Tab übernimmt, ↑↓ wählt, Esc blendet aus	Commands, history, subcommands, branches, folders and files – Tab accepts, ↑↓ selects, Esc hides
+Bei Sortierung nach Name oder Typ	When sorting by name or type
+Beide Ordner sind gleich.	Both folders are identical.
+Beide behalten	Keep both
+Beim Entfernen passenden Inhalt erzeugen (KI)	Fill in matching content when removing (AI)
+Beim Start die zuletzt offenen Fenster mit Tabs, Kachel-Aufteilung und Vorschau wieder öffnen	On start, reopen the last windows with their tabs, tile layout and preview
+Beiseitegelegte Änderungen zurückholen	Restore stashed changes
+Beispiel-Plugin anlegen	Create example plugin
+Beliebigen Ordner auf die Startseite legen	Put any folder on the start page
+Benutzerordner öffnen	Open user folder
+Beschreibe, was sich ändern soll – z. B. „mach daraus ein Ölgemälde“, „Himmel bei Sonnenuntergang“, „entferne die Person links“. Englisch klappt meist am besten.	Describe what should change – e.g. "make it an oil painting", "sky at sunset", "remove the person on the left".
+Beschreibung (Englisch klappt meist am besten), z. B. „a cozy cabin in snowy mountains at dusk, warm light, photo“	Description, e.g. "a cozy cabin in snowy mountains at dusk, warm light, photo"
+Bild erzeugen (lokal)	Generate image (local)
+Bild erzeugen …	Generate image …
+Bild in die Zwischenablage	Image to clipboard
+Bild kopieren	Copy image
+Bild wählen …	Choose image …
+Bild-in-Bild	Picture-in-picture
+Bildeditor-KI	Image editor AI
+Bildeditor: Werkzeuge, Anpassungen, Filter	Image editor: tools, adjustments, filters
+Bilder	Pictures
+Bilder entstehen lokal auf diesem PC. Erst ein Bildmodell laden – z. B. SD-Turbo (2 GB, sehr schnell) oder FLUX/Z-Image für beste Qualität.	Images are made locally on this PC. Load an image model first – e.g. SD-Turbo (2 GB, very fast) or FLUX/Z-Image for the best quality.
+Bildgröße	Image size
+Bildmodell löschen (mitbenutzte Dateien bleiben)	Delete image model (shared files stay)
+Bildmodelle	Image models
+Bildmodelle laden …	Download image models …
+Bisher nur für Windows (x64)	So far only for Windows (x64)
+Bitte eine positive Zahl eingeben	Please enter a positive number
+Branch löschen	Delete branch
+Chat (ohne Explorer)	Chat (without explorer)
+Chat starten	Start chat
+Claude Code, Codex … im Agent-Modus ohne Nachfrage auch Programme/Befehle starten lassen. Nur für vertrauenswürdige Ordner!	Let Claude Code, Codex … also start programs and commands in agent mode without asking. Only for trusted folders!
+Cloud	Cloud
+Cloud-Speicher	Cloud storage
+Code in die Zwischenablage kopieren	Copy code to clipboard
+Commit links auswählen, um seine Änderungen zu sehen.	Select a commit on the left to see its changes.
+Commit-Nachricht (erste Zeile = Zusammenfassung)	Commit message (first line = summary)
+Commits zum Server senden	Push commits to the server
+Darstellung	Appearance
+Darstellung, Themes, Tastenkürzel, Editoren, Terminal, Seitenleiste und Dateiansicht als JSON-Datei	Appearance, themes, shortcuts, editors, terminal, sidebar and file view as a JSON file
+Das Programm hat sich nicht schließen lassen – vielleicht wartet es auf eine Antwort (z. B. „Speichern?“). Erzwingen beendet es sofort; ungespeicherte Änderungen gehen verloren.	The program did not close – it may be waiting for an answer (e.g. "Save?"). Forcing ends it at once; unsaved changes are lost.
+Das Programm wird gebeten, sich zu beenden – wie beim Herunterfahren. Es kann vorher nachfragen, ob gespeichert werden soll.	The program is asked to quit – like at shutdown. It may ask whether to save first.
+Das lässt sich nicht rückgängig machen. Deine eigenen Dateien und deine Cloud-Daten bleiben erhalten.	This cannot be undone. Your own files and your cloud data are kept.
+Datei ist geöffnet	File is open
+Dateien	Files
+Dateien bearbeiten	Edit files
+Dateien mit ihrem Programm öffnen	Open files with their program
+Dateiendung ändern?	Change file extension?
+Dateiliste, Vorschau, Fenster wiederherstellen	File list, preview, restore windows
+Deine eigenen Dateien und deine Daten in der Cloud bleiben unangetastet.	Your own files and your data in the cloud stay untouched.
+Deinstallieren	Uninstall
+Denkaufwand	Reasoning effort
+Der Agent ist ausgeschaltet oder nicht installiert bzw. das Modell wurde gelöscht. In den Einstellungen → KI lässt sich das ändern.	The agent is turned off or not installed, or the model was deleted. You can change this in Settings → AI.
+Der Papierkorb ist leer	The recycle bin is empty
+Der Papierkorb ist leer.	The recycle bin is empty.
+Der Programmordner wird ebenfalls gelöscht.	The program folder is deleted too.
+Die Datei enthält keine Änderungen gegenüber deinen aktuellen Einstellungen.	The file contains no changes compared to your current settings.
+Die Explorer-KI braucht ein eigenes Modell (Anthropic-API, LM Studio, OpenAI-kompatibel …) – oben auswählen oder in den Einstellungen anlegen.	The explorer AI needs its own model (Anthropic API, LM Studio, OpenAI-compatible …) – choose one above or add one in the settings.
+Die KI-Schritte gibt es nur unter Windows (x64).	The AI steps are only available on Windows (x64).
+Die Version von Foldex auf diesem PC	The version of Foldex on this PC
+Die größte Sammlung von Stable-Diffusion-Modellen (SD 1.5, SDXL, Pony, Illustrious), ohne Erwachseneninhalte, nach Downloads sortiert.	The largest collection of Stable Diffusion models (SD 1.5, SDXL, Pony, Illustrious), without adult content, sorted by downloads.
+Diese KI ist nicht verfügbar	This AI is not available
+Dieser PC	This PC
+Dieses Laufwerk neu indexieren	Re-index this drive
+Dieses Teilfenster in eigenen Tab lösen	Detach this pane into its own tab
+Drucken	Print
+Duplikate finden	Find duplicates
+Durchsuchen …	Browse …
+Ecken	Corners
+Editor hinzufügen …	Add editor …
+Editoren	Editors
+Eigene Befehle im Rechtsklick-Menü und in der Befehlspalette	Your own commands in the right-click menu and the command palette
+Eigene Dienste: Rechtsklick auf die Kachel zum Bearbeiten oder Entfernen.	Custom services: right-click the tile to edit or remove it.
+Eigene Editoren	Custom editors
+Eigene Farbe für Auswahl, Knöpfe und Markierungen – oder die des Themes	Your own colour for selection, buttons and highlights – or the theme's
+Eigene Geschwindigkeit eingeben	Enter a custom speed
+Eigene Kurzbefehle bearbeiten …	Edit your own commands …
+Eigene Links	Your links
+Eigene Modelle	Your own models
+Eigene Schriftdatei …	Custom font file …
+Eigene Shell	Custom shell
+Eigenen Pfad entfernen	Remove custom path
+Eigenes Bild …	Custom image …
+Eigenschaften	Properties
+Einblenden	Show
+Eine Datei auswählen, um sie hier anzusehen.	Select a file to view it here.
+Einfügen	Paste
+Eingeschaltete Editoren erscheinen unter „Öffnen mit“ und „Ordner öffnen in“.	Enabled editors appear under "Open with" and "Open folder in".
+Einpassen	Fit
+Einstellungen	Settings
+Einstellungen als JSON-Datei übertragen	Transfer settings as a JSON file
+Einstellungen importieren	Import settings
+Einstellungen → KI	Settings → AI
+Einstellungen → KI: ein Modell anlegen oder einen Agenten installieren	Settings → AI: add a model or install an agent
+Einstellungen → Lokale Modelle	Settings → Local models
+Endgültig löschen	Delete permanently
+Endgültig löschen?	Delete permanently?
+Entfernen	Remove
+Entfernt Foldex vollständig von diesem PC – mit allem, was Foldex angelegt hat:	Removes Foldex completely from this PC – with everything Foldex created:
+Ersetzen	Replace
+Erst ein Bildmodell laden	Load an image model first
+Erst ins Bild klicken	Click into the image first
+Erst oben den Civitai-Schlüssel eintragen	Enter the Civitai key above first
+Erstellen	Create
+Ersten Commit mit allen Dateien des Ordners erstellen	Create the first commit with all files of the folder
+Erzeugen	Generate
+Explorer Agent ein/aus (bedient Tabs und Dateien)	Explorer agent on/off (works with tabs and files)
+Explorer Assistent	Explorer assistant
+Explorer Assistent (Strg+Umschalt+I) und Explorer Agent (Strg+Umschalt+K) in der Seitenleiste	Explorer assistant (Ctrl+Shift+I) and explorer agent (Ctrl+Shift+K) in the sidebar
+Explorer Assistent ein/aus (Seitenleiste)	Explorer assistant on/off (sidebar)
+Explorer-Befehle ausführen (Explorer-KI)	Run explorer commands (explorer AI)
+Explorer-KI	Explorer AI
+Export und Import	Export and import
+Exportieren …	Export …
+Farbe	Colour
+Farben	Colours
+Farben auswählen, anpassen, importieren	Choose, adjust and import colours
+Farbschema	Colour scheme
+Farbschema, Ansicht, Seitenleiste	Colour scheme, view, sidebar
+Fehlende Modelle werden beim ersten Mal automatisch geladen.	Missing models are downloaded automatically the first time.
+Fenster	Window
+Fenster wiederherstellen	Restore windows
+Fest belegt (Windows-Standard)	Fixed (Windows default)
+Filter zurücksetzen	Reset filter
+Filtern	Filter
+Filtern, z. B. realistic, anime, pony, juggernaut …	Filter, e.g. realistic, anime, pony, juggernaut …
+Foldex Hell / Dunkel verwenden	Use Foldex Light / Dark
+Foldex auf GitHub	Foldex on GitHub
+Foldex deinstallieren …	Uninstall Foldex …
+Foldex deinstallieren?	Uninstall Foldex?
+Foldex mit allen Daten und Modellen entfernen	Remove Foldex with all data and models
+Foldex sendet die Datei per POST als Formular (multipart/form-data) und nimmt den Link aus der Antwort.	Foldex sends the file via POST as a form (multipart/form-data) and takes the link from the response.
+Foldex wird beendet und entfernt – mit allen Einstellungen, KI-Modellen, Cloud-Anmeldungen, dem Suchindex und den Verknüpfungen.	Foldex is closed and removed – with all settings, AI models, cloud sign-ins, the search index and the shortcuts.
+Foldex-Teilen	Foldex share
+Freistellen	Remove background
+Funktion	Function
+Füge deinen API-Schlüssel ein. Er wird verschlüsselt und an dein Benutzerkonto gebunden gespeichert und nie exportiert.	Paste your API key. It is stored encrypted, bound to your user account, and never exported.
+Für neue Terminal-Tabs (Alt+T)	For new terminal tabs (Alt+T)
+Ganzen PC durchsuchen …	Search the whole PC …
+Ganzen Text kopieren – oder Text markieren und Strg+C	Copy all text – or select text and press Ctrl+C
+Ganzes Bild zeigen (Doppelklick ins Bild)	Show the whole image (double-click the image)
+Gefüllt (Zweitfarbe)	Filled (second colour)
+Gelöschte Dateien von Google Drive erscheinen hier.	Deleted files from Google Drive appear here.
+Gesamten Text kopieren	Copy all text
+Gesamten erkannten Text kopieren	Copy all recognised text
+Geschlossenen Tab wieder öffnen	Reopen closed tab
+Geschwindigkeit	Speed
+Geschützte Systemdateien	Protected system files
+Gesprochenes wird lokal mit Whisper in Text umgewandelt – kein Ton verlässt den PC. Modell wählen oder laden:	Speech is turned into text locally with Whisper – no audio leaves the PC. Choose or download a model:
+Geänderte, neue und nicht verfolgte Dateien kennzeichnen	Mark changed, new and untracked files
+Gilt für neue Fenster und Tabs	Applies to new windows and tabs
+Git-Repositories	Git repositories
+Git-Repositories neu suchen	Search for Git repositories again
+Git-Repository	Git repository
+Git-Repository anzeigen	Show Git repository
+Git-Repository erstellen / klonen …	Create / clone Git repository …
+Git-Status aktualisieren	Refresh Git status
+Git-Status markieren	Mark Git status
+Gleichmäßige Lautheit (EBU R128, −16 LUFS)	Even loudness (EBU R128, −16 LUFS)
+Gleitende Übergänge bei Tabs, Seitenleiste und Andocken	Smooth transitions for tabs, sidebar and docking
+Google Drive, iCloud, Dropbox, MEGA, Proton Drive …	Google Drive, iCloud, Dropbox, MEGA, Proton Drive …
+Graustufen	Greyscale
+Große Dateien anzeigen	Show large files
+Gruppieren nach	Group by
+Größe	Size
+Größe (Dateien)	Size (files)
+Größe der Oberfläche	Interface size
+Größe ändern	Resize
+Hauptmotiv	Main subject
+Hauptschalter für Chat, Agenten und Modelle. Aus = alle KI-Tabs werden geschlossen, nichts wird gesendet.	Main switch for chat, agents and models. Off = all AI tabs close, nothing is sent.
+Hell, dunkel oder wie dein System	Light, dark or like your system
+Herunterladen und starten	Download and start
+Hier einfügen	Paste here
+Hier entpacken	Extract here
+Hier weiterspielen	Continue playing here
+Hintergrund entfernen (transparentes PNG)	Remove background (transparent PNG)
+Hintergrund unscharf	Blur background
+Hochskalieren	Upscale
+Icon ändern …	Change icon …
+Icon-Satz	Icon set
+Icons	Icons
+Im Browser	In the browser
+Im Explorer zeigen	Show in Explorer
+Im Terminal starten (klassische Oberfläche)	Start in the terminal (classic interface)
+Immer auf diesem Gerät behalten	Always keep on this device
+Import / Export	Import / Export
+Importieren	Import
+Importieren …	Import …
+In Chats nutzen	Use in chats
+In Foldex anmelden (ohne App, mit freiem Speicher) …	Sign in within Foldex (no app needed, shows free space) …
+In Text umwandeln (Whisper)	Transcribe (Whisper)
+In Unterordner „Bearbeitet“ speichern (sonst daneben mit „-bearbeitet“)	Save into a subfolder "Bearbeitet" (otherwise next to it with "-bearbeitet")
+In Visual Studio Code öffnen	Open in Visual Studio Code
+In WhatsApp senden	Send in WhatsApp
+In Zed öffnen	Open in Zed
+In anderes Panel kopieren	Copy to other panel
+In anderes Panel verschieben	Move to other panel
+In den Papierkorb	To the recycle bin
+In den Papierkorb legen	Move to the recycle bin
+In der Detailansicht im Hintergrund berechnen (zwischengespeichert)	Calculated in the background in the details view (cached)
+In der Seitenleiste: Repositories unter Home und angehefteten Ordnern	In the sidebar: repositories under home and pinned folders
+In der Vorschau öffnen	Open in preview
+In der Wellenform ziehen = auswählen · Klick = Abspielstelle · Mausrad = zoomen, Umschalt+Rad = verschieben · Leertaste spielt ab	Drag in the waveform = select · Click = playhead · Wheel = zoom, Shift+wheel = scroll · Space plays
+In diesem Ordner suchen	Search in this folder
+In neuem Fenster öffnen	Open in new window
+In neuem Tab öffnen	Open in new tab
+Index beim Start	Index at startup
+Index neu aufbauen	Rebuild index
+Index und Suche	Index and search
+Inhalt durchsuchen (PDFs, Bilder, Dokumente) …	Search content (PDFs, images, documents) …
+Inhalt vergleichen (langsamer, statt Größe + Änderungszeit)	Compare content (slower, instead of size + modified time)
+Inhaltssuche	Content search
+Installer trotzdem laden und ausführen	Download and run the installer anyway
+Installieren	Install
+Installierte Version	Installed version
+Installierte Version – Klick zeigt die Updates	Installed version – click to see updates
+Invertieren	Invert
+JPEG-Qualität	JPEG quality
+JSON-Datei mit Name, Beschreibung und Prompt; {text} steht für das, was hinter dem Befehl getippt wird	JSON file with name, description and prompt; {text} stands for what is typed after the command
+Ja, alles entfernen	Yes, remove everything
+Ja, endgültig löschen	Yes, delete permanently
+Ja, löschen	Yes, delete
+Je Gruppe bleibt die erste Datei erhalten	The first file of each group is kept
+Jetzt neu aufbauen	Rebuild now
+KI	AI
+KI (lokal)	AI (local)
+KI für Commit-Nachrichten	AI for commit messages
+KI-Agent darf ohne Nachfrage (eigene Modelle)	AI agent may do without asking (own models)
+KI-Agenten	AI agents
+KI-Anbieter für die Commit-Nachricht	AI provider for the commit message
+KI-Bearbeitung (Text)	AI editing (text)
+KI-Chat	AI chat
+KI-Chat ein/aus (Seitenleiste, ohne Zugriff auf Explorer und Dateien)	AI chat on/off (sidebar, without access to explorer and files)
+KI-Chats	AI chats
+KI-Funktionen	AI features
+KI-Hochskalieren (Real-ESRGAN, lokal)	AI upscaling (Real-ESRGAN, local)
+KI-Kette (kombinieren)	AI chain (combine)
+KI-Modelle benötigt	AI models needed
+KI-Zusammenfassung	AI summary
+KI: kein Modell/Agent verfügbar	AI: no model/agent available
+Katalog	Catalogue
+Katalog wird geladen …	Loading catalogue …
+Kein Drucker gefunden	No printer found
+Kein Editor gefunden (Einstellungen → Editoren)	No editor found (Settings → Editors)
+Kein KI-Modell eingerichtet – Einstellungen → KI oder → Lokale Modelle. Die Zahlen unten gibt es trotzdem.	No AI model set up – Settings → AI or → Local models. The numbers below are still shown.
+Kein Modell für die Explorer-KI	No model for the explorer AI
+Keine Auswahl	No selection
+Keine Dateien ausgewählt (Ordner vorher komprimieren).	No files selected (compress folders first).
+Keine Definitionen erkannt	No definitions found
+Keine Modelle geladen.	No models downloaded.
+Keine Schrift gefunden	No font found
+Keine Treffer	No results
+Keine Vorschau verfügbar – die ersten Bytes:	No preview available – the first bytes:
+Keine Änderungen – der Arbeitsbereich ist sauber.	No changes – the working tree is clean.
+Keine Änderungen.	No changes.
+Kette anwenden	Apply chain
+Klick: Schnellansicht · Doppelklick: öffnen · Rechtsklick: im Ordner zeigen	Click: Quick Look · Double-click: open · Right-click: show in folder
+Klicken für den Diff dieser Datei	Click for the diff of this file
+Klonen	Clone
+Knöpfe über der Dateiliste	Buttons above the file list
+Kolorieren	Colourise
+Komprimieren	Compress
+Komprimieren in …	Compress to …
+Kopieren	Copy
+Kopieren (Strg+C)	Copy (Ctrl+C)
+Lade Papierkorb …	Loading recycle bin …
+Laden	Download
+Laufwerk trennen	Disconnect drive
+Laufwerk trennen – angemeldet bleiben, später wieder verbinden	Disconnect drive – stay signed in, reconnect later
+Lautstärke	Volume
+Legt die Versionsverwaltung in diesem Ordner an (Branch „main“).	Sets up version control in this folder (branch "main").
+Legt „beispiel“ im Plugin-Ordner an – zum Ausprobieren und Abschauen	Creates "beispiel" in the plugin folder – to try out and learn from
+Link erstellen	Create link
+Liste kopieren	Copy list
+Lokale KI	Local AI
+Lokale KI für den Bildeditor	Local AI for the image editor
+Lokale Modelle	Local models
+Lokale Modelle – statt LM Studio	Local models – instead of LM Studio
+Lädt den neuesten Installer von GitHub, installiert ihn und startet Foldex neu	Downloads the newest installer from GitHub, installs it and restarts Foldex
+Lädt ein vorhandenes Repository in einen neuen Unterordner von diesem Ordner.	Downloads an existing repository into a new subfolder of this folder.
+Länge vorher → nachher	Length before → after
+Löschen	Delete
+Löschen (Papierkorb)	Delete (recycle bin)
+Markierten Text kopieren	Copy selected text
+Maus und Tastatur im Explorer bedienen (Explorer-KI)	Use mouse and keyboard in the explorer (explorer AI)
+Mehr	More
+Mehr Bildmodelle von	More image models from
+Merge abbrechen …	Abort merge …
+Mikrofon	Microphone
+Mit Foldex teilen …	Share with Foldex …
+Mitgelieferte Themes (Material, Catppuccin, vscode-icons – MIT-Lizenz) oder die Icons deines Systems	Bundled themes (Material, Catppuccin, vscode-icons – MIT licence) or your system's icons
+Modell	Model
+Modell (vom Server)	Model (from the server)
+Modell aus dem Speicher nehmen	Unload model from memory
+Modell der Explorer-KI	Explorer AI model
+Modell und Denkaufwand des Agenten für dieses Gespräch	Agent model and reasoning effort for this conversation
+Modell und Denkaufwand für dieses Gespräch	Model and reasoning effort for this conversation
+Modell-ID, z. B. qwen2.5-7b-instruct	Model ID, e.g. qwen2.5-7b-instruct
+Modelle ausblenden, die für diesen PC zu groß sind oder nicht laufen	Hide models that are too big for this PC or do not run
+Modelle für Freistellen, Objekte, Kolorieren, Hochskalieren	Models for background removal, objects, colourising, upscaling
+Modelle verwalten …	Manage models …
+Modellstufe	Model tier
+Musik und Audio	Music and audio
+Nach Datum sortieren	Sort by date
+Nach Größe sortieren	Sort by size
+Nach Name sortieren	Sort by name
+Nach Regeln auswählen …	Select by rules …
+Nach Updates suchen	Check for updates
+Nach dem aktuellen Element anhalten – nichts geht verloren	Pause after the current item – nothing is lost
+Nach einer Installation erneut suchen	Search again after an installation
+Nach oben	Up
+Nach unten	Down
+Nachricht	Message
+Nachricht (mit Link) in die Zwischenablage	Message (with link) to clipboard
+Nachricht aus der Liste der geänderten Dateien erzeugen	Generate message from the list of changed files
+Name	Name
+Name des Modells	Model name
+Namen der angezeigten Einträge kopieren	Copy names of the shown entries
+Namenskonflikt	Name conflict
+Navigation	Navigation
+Neu	New
+Neu (Menü)	New (menu)
+Neu abrufen	Fetch again
+Neu laden	Reload
+Neu prüfen	Check again
+Neue Textdatei	New text file
+Neue Versionen von GitHub laden und installieren	Download and install new versions from GitHub
+Neuer Branch (vom aktuellen Stand)	New branch (from the current state)
+Neuer Ordner	New folder
+Neuer Tab	New tab
+Neuer Tab in dieser Kachel	New tab in this tile
+Neues Fenster	New window
+Neues Fenster auf Monitor	New window on monitor
+Neues Repository erstellen	Create new repository
+Nicht angehakte Aktionen erscheinen als Karte mit „Übernehmen“. Alles bleibt mit Strg+Z rückgängig zu machen.	Unchecked actions appear as a card with "Apply". Everything can be undone with Ctrl+Z.
+Nicht im Bild (optional)	Not in the image (optional)
+Nichts gefunden. Andere Begriffe versuchen oder einen übergeordneten Ordner öffnen.	Nothing found. Try other terms or open a parent folder.
+Noch kein Bildmodell	No image model yet
+Noch kein Bildmodell installiert.	No image model installed yet.
+Noch keine Commits.	No commits yet.
+Noch keine Plugins installiert – unten im Katalog mit einem Klick hinzufügen, oder einen Ordner mit einer plugin.json in den Plugin-Ordner legen.	No plugins installed yet – add one with a click from the catalogue below, or put a folder with a plugin.json into the plugin folder.
+Noch keine eigenen Links – beliebige Ordner lassen sich als Kachel ablegen.	No links of your own yet – any folder can be placed here as a tile.
+Noch keins installiert	None installed yet
+Noch keins – unten eins auswählen.	None yet – choose one below.
+Noch keins – unten eins auswählen. Bilder erzeugen geht dann auch über KI → „Bild erzeugen“.	None yet – choose one below. You can then also generate images via AI → "Generate image".
+Nochmal freundlich versuchen	Ask nicely again
+Nochmal teilen	Native share
+Nativ teilen	Native share
+Normalisieren	Normalise
+Nur Dateien ab	Only files from
+Nur Gespräche mit diesem Modell	Only conversations with this model
+Nur die ersten 256 KB werden angezeigt.	Only the first 256 KB are shown.
+Nur für Fortgeschrittene	For advanced users only
+Nur passende	Matching only
+Nächster Tab	Next tab
+Nächster Tab in der Kachel	Next tab in the tile
+Objekt anklicken – jeder weitere Klick fügt Teile hinzu. Die Auswahl ist blau markiert.	Click an object – each further click adds parts. The selection is marked in blue.
+Objekt entfernen	Remove object
+Office-Dokumente	Office documents
+Ohne KI	Without AI
+Ohne Konto und Anmeldung – der Link wird gleich kopiert. Jeder mit dem Link kann die Datei laden.	No account, no sign-in – the link is copied right away. Anyone with the link can download the file.
+Ohne Neukodierung – in Sekunden fertig. Geschnitten wird am Schlüsselbild vor dem Anfang: Je nach Video beginnt das Ergebnis etwas (bis einige Sekunden) früher. Nur bei einem Abschnitt ohne weitere Änderungen.	Without re-encoding – done in seconds. The cut is made at the keyframe before the start, so depending on the video the result begins a little (up to a few seconds) earlier. Only for one section without other changes.
+Ohne Schlüssel und ohne Internet:	Without a key and without internet:
+Ordner	Folder
+Ordner anzeigen	Show folder
+Ordner und Dateien erstellen	Create folders and files
+Ordner vergleichen	Compare folders
+Ordner zuerst	Folders first
+Ordner öffnen in	Open folder in
+Ordner-Icon ändern	Change folder icon
+Ordner-Icon ändern …	Change folder icon …
+Ordner-Tab	Folder tab
+Ordnergrößen	Folder sizes
+PNG, JPEG, ICO, SVG, WebP …	PNG, JPEG, ICO, SVG, WebP …
+PNG, WebP und TIFF behalten Durchsichtigkeit; JPEG und BMP bekommen weißen Hintergrund.	PNG, WebP and TIFF keep transparency; JPEG and BMP get a white background.
+Papierkorb	Recycle bin
+Papierkorb anzeigen	Show recycle bin
+Papierkorb leeren	Empty recycle bin
+Passt zum Inhalt	Matches the content
+Pfad	Path
+Pfad der Auswahl bzw. des Ordners kopieren	Copy path of the selection or folder
+Pfad kopieren	Copy path
+Pfad …	Path …
+Plugin-Befehl ausführen?	Run plugin command?
+Plugin-Ordner öffnen	Open plugin folder
+Plugins	Plugins
+Plugins aus dem Foldex-Repository auf GitHub – mit einem Klick installieren und wieder entfernen.	Plugins from the Foldex repository on GitHub – install and remove them with one click.
+Posterisieren	Posterise
+Profil und gespeicherten Schlüssel entfernen	Remove profile and stored key
+Programm	Program
+Programm beenden (erzwingen)	End program (force)
+Programm schließen und erneut versuchen	Close program and try again
+Programm selbst auswählen	Choose the program yourself
+Programm und Verknüpfungen	Program and shortcuts
+Programme zum Öffnen von Dateien und Ordnern	Programs for opening files and folders
+Qualität	Quality
+Repositories neu suchen	Search for repositories again
+Repository erstellen	Create repository
+Repository im Explorer öffnen	Open repository in Explorer
+Repository klonen	Clone repository
+Rundung von Fenstern, Menüs und Knöpfen	Rounding of windows, menus and buttons
+Rückgängig	Undo
+Rückwärts	Reverse
+Schließen	Close
+Schließen (Esc)	Close (Esc)
+Schlüssel einfügen	Paste key
+Schlüssel einfügen (z. B. sk-…)	Paste key (e.g. sk-…)
+Schlüssel erstellen …	Create key …
+Schlüsselwort	Keyword
+Schnellleiste	Toolbar
+Schnellzugriff	Quick access
+Schnellzugriff, Laufwerke und Papierkorb (Strg+B)	Quick access, drives and recycle bin (Ctrl+B)
+Schrift	Font
+Schriftart der Oberfläche – oder eine eigene TTF/OTF-Datei	Interface font – or your own TTF/OTF file
+Schritte wählen – sie laufen nacheinander und lassen sich mit einem Schritt rückgängig machen.	Choose steps – they run one after another and can be undone in one step.
+Schärfen	Sharpen
+Seite	Page
+Seite öffnen	Open page
+Seitenleiste	Sidebar
+Seitenleiste ein-/ausblenden	Show / hide sidebar
+Seitenleiste zurücksetzen	Reset sidebar
+Seitenverhältnis beibehalten	Keep aspect ratio
+Senden	Send
+Setzen	Set
+Shell	Shell
+Shell und Vervollständigung	Shell and completion
+Soll ich das Programm schließen und es nochmal versuchen?	Should I close the program and try again?
+Sortieren	Sort
+Sortieren nach	Sort by
+Speichern	Save
+Speichern unter	Save as
+Speicherplatz analysieren	Analyse disk space
+Speicherplatz freigeben	Free up space
+Spracheingabe	Voice input
+Standard	Default
+Standard wiederherstellen	Restore default
+Standard-App	Default app
+Standardansicht	Default view
+Starten	Start
+Startseite	Start page
+Startseite anpassen	Customise start page
+Startseite öffnen	Open start page
+Status wird geladen …	Loading status …
+Steht unter KI-Chats und als Modell der Explorer-KI zur Auswahl	Available under AI chats and as the explorer AI model
+Stil	Style
+Stopp	Stop
+Stoppen	Stop
+Strg+Enter	Ctrl+Enter
+Strg+S	Ctrl+S
+Stumm	Mute
+Suche	Search
+Suche …	Search …
+Suchen	Search
+Suchen …	Search …
+Suchindex aktualisieren	Update search index
+Suchindex aller Laufwerke automatisch aktualisieren	Update the search index of all drives automatically
+Symbole	Icons
+Symbole für Dateien und Ordner	Icons for files and folders
+Tab duplizieren	Duplicate tab
+Tab in der Kachel schließen	Close tab in the tile
+Tab in neues Fenster verschieben	Move tab to new window
+Tab schließen	Close tab
+Tabs	Tabs
+Tabs schließen (Explorer-KI)	Close tabs (explorer AI)
+Tastenkürzel	Shortcuts
+Tastenkürzel anpassen	Customise shortcuts
+Tastenkürzel bereits belegt	Shortcut already in use
+Teilen	Share
+Teilen fehlgeschlagen	Sharing failed
+Teilen …	Share …
+Teilen – LocalSend, Upload-Links, Messenger	Share – LocalSend, upload links, messengers
+Teilen … (LocalSend, Upload-Links, Messenger)	Share … (LocalSend, upload links, messengers)
+Teilung: Ausrichtung wechseln (nebeneinander/übereinander)	Split: switch orientation (side by side / stacked)
+Terminal	Terminal
+Terminal hier öffnen	Open terminal here
+Terminal in diesem Ordner	Terminal in this folder
+Terminal-Tab hier öffnen	Open terminal tab here
+Text aller Seiten	Text of all pages
+Text hier bearbeiten – mit Vorschlägen beim Schreiben	Edit text here – with suggestions while typing
+Text kopieren	Copy text
+Text und Code	Text and code
+Text …	Text …
+Text- und Bildmodelle laden und ausführen – statt LM Studio	Download and run text and image models – instead of LM Studio
+Textdatei	Text file
+Textdokument	Text document
+Themes	Themes
+Tonhöhe bleibt gleich (beim Speichern)	Pitch stays the same (when saving)
+Trennen	Disconnect
+Trotzdem umbenennen	Rename anyway
+Typ	Type
+Umbenennen	Rename
+Umbenennen, verschieben, kopieren	Rename, move, copy
+Ungespeicherte Änderungen	Unsaved changes
+Untertitel erzeugen (.srt)	Generate subtitles (.srt)
+Upload-Adresse selbst eintragen	Enter the upload address yourself
+Variable	Variable
+Verbinden	Connect
+Verbindung prüfen und verfügbare Modelle abrufen	Check the connection and fetch available models
+Verbindung testen	Test connection
+Verfügbare Modelle abrufen	Fetch available models
+Vergrößern (Mausrad)	Zoom in (mouse wheel)
+Verhältnis	Ratio
+Verkleinern (Mausrad)	Zoom out (mouse wheel)
+Verknüpfung auf dem Desktop	Desktop shortcut
+Verknüpfung erstellen	Create shortcut
+Verlauf	History
+Verlauf in der Seitenleiste – ausschalten löscht den gespeicherten Verlauf	History in the sidebar – turning it off deletes the stored history
+Verlauf löschen	Clear history
+Verlauf zuletzt verwendeter Ordner löschen	Clear history of recent folders
+Verschieben	Move
+Versteckte Dateien	Hidden files
+Versteckte Dateien ein/aus	Hidden files on/off
+Versteckte Dateien und Ordner anzeigen	Show hidden files and folders
+Verwenden	Use
+Videos	Videos
+Vollständigen Pfad kopieren	Copy full path
+Von Schnellzugriff lösen	Unpin from Quick access
+Vorheriger Tab	Previous tab
+Vorheriger Tab in der Kachel	Previous tab in the tile
+Vorlage bearbeiten (Bild ins Feld ziehen)	Edit template (drag an image into the field)
+Vorlage:	Template:
+Vorlagen suchen, z. B. music, git …	Search templates, e.g. music, git …
+Vorschau	Preview
+Vorschau ein/aus	Preview on/off
+Vorschau für neue Kacheln einschalten – jede Kachel hat ihre eigene (Alt+P, Lage und Größe in der Kopfzeile der Vorschau)	Turn on preview for new tiles – each tile has its own (Alt+P, position and size in the preview header)
+Vorschläge beim Tippen	Suggestions while typing
+Vorwärts	Forward
+Was soll anders werden? (Strg+Enter)	What should change? (Ctrl+Enter)
+Was soll ich malen?	What should I paint?
+Website	Website
+Wechseln zu	Switch to
+Weichzeichnen	Blur
+Weiter	Next
+Weitere Cloud-Dienste …	More cloud services …
+Weitere Modelle (FLUX, SDXL, DreamShaper …): Einstellungen → Lokale Modelle → Bildmodelle	More models (FLUX, SDXL, DreamShaper …): Settings → Local models → Image models
+Weiteres Konto dieses Anbieters anmelden	Sign in another account of this provider
+Welche Dateien sollen ausgewählt werden?	Which files should be selected?
+Welche KI antwortet (eigene Modelle aus Einstellungen → KI)	Which AI answers (your own models from Settings → AI)
+Welches lokale Bildmodell malt (Einstellungen → Lokale Modelle → Bildmodelle)	Which local image model paints (Settings → Local models → Image models)
+Werkzeuge	Tools
+Wie kann ich helfen?	How can I help?
+Wieder das normale Ordnersymbol	Back to the normal folder icon
+Wiedergabegeschwindigkeit	Playback speed
+Wiederherstellen	Restore
+Wiederholen	Redo
+Windows-Standard; virtuelle Geräte wie Voicemod werden übersprungen	Windows default; virtual devices like Voicemod are skipped
+Wird beim Speichern angewendet	Applied when saving
+Wird geladen …	Loading …
+Wird gespeichert …	Saving …
+Wird in Text umgewandelt …	Transcribing …
+Wort	Word
+Wählen …	Choose …
+Zeichnung / Anime statt Foto	Drawing / anime instead of photo
+Zeichnung/Anime	Drawing/anime
+Zeilenhöhe	Row height
+Zu groß (höchstens 16384 px je Seite)	Too big (at most 16384 px per side)
+Zu groß zum Hochskalieren (höchstens 16384 px je Seite)	Too big to upscale (at most 16384 px per side)
+Zufällig	Random
+Zuletzt verwendet	Recent
+Zuletzt verwendete Ordner	Recent folders
+Zum Herunterladen verlangt Civitai einen kostenlosen API-Schlüssel: civitai.com → Konto → Einstellungen → API Keys.	To download, Civitai asks for a free API key: civitai.com → Account → Settings → API Keys.
+Zurück	Back
+Zurück zur Startseite	Back to the start page
+Zurücksetzen	Reset
+Zusammen	Combined
+Zusammenfassung	Summary
+Zusammenfassung dieses Ordners	Summary of this folder
+Zuschneiden	Crop
+Zweitfarbe (Füllung von Formen)	Second colour (fill of shapes)
+Zwischen geteilten Ansichten wechseln	Switch between split views
+Zwischenspeichern (Stash)	Stash
+drive.google.com öffnen	Open drive.google.com
+eigene Modell-ID	custom model ID
+ffmpeg installieren …	Install ffmpeg …
+getrennt	disconnected
+keine Einträge	no entries
+keine Änderungen	no changes
+lokales Modell verwenden	use a local model
+schreibt …	writing …
+suche installierte Apps …	looking for installed apps …
+wartet auf Ausgabe …	waiting for output …
+wartet auf die Auswertung …	waiting for the analysis …
+z. B. Jesper	e.g. Jesper
+z. B. finde die Rechnung von Media Markt	e.g. find the invoice from Media Markt
+z. B. „finde die Rechnung von Media Markt“ – liest Text in PDFs, Bildern (Texterkennung) und Dokumenten im aktuellen Ordner	e.g. "find the invoice from Media Markt" – reads text in PDFs, images (OCR) and documents in the current folder
+Änderungen beiseitelegen	Stash changes
+Änderungen gelten sofort	Changes apply immediately
+Änderungen vom Server holen und zusammenführen	Fetch and merge changes from the server
+Änderungsdatum	Date modified
+Öffnen	Open
+Öffnen in	Open in
+Öffnen in Editor	Open in editor
+Öffnen mit	Open with
+Öffnen mit …	Open with …
+Öffnet WhatsApps Chat-Auswahl mit dieser Nachricht	Opens WhatsApp's chat picker with this message
+Öffnet ein Terminal mit „winget install Gyan.FFmpeg“	Opens a terminal with "winget install Gyan.FFmpeg"
+Übergeordneter Ordner	Parent folder
+Übernehmen	Apply
+Übersicht des Commits	Commit overview
+Überspringen	Skip
+„Ersetzen“ legt die vorhandenen Elemente in den Papierkorb – mit Strg+Z lässt sich das rückgängig machen.	"Replace" moves the existing items to the recycle bin – Ctrl+Z undoes it.
+‹  Alle Einstellungen	‹  All settings
+↑↓ wählen · Tab/Enter übernehmen · Esc schließen	↑↓ select · Tab/Enter accept · Esc close
+● geändert	● changed
+✓ Civitai-Schlüssel hinterlegt (verschlüsselt gespeichert)	✓ Civitai key stored (encrypted)
+✓ geladen	✓ downloaded
+✓ in Chats	✓ in chats
+✓ wird benutzt	✓ in use
+Mono	Mono
+Sepia	Sepia
+Fetch	Fetch
+Pull	Pull
+Push	Push
+Format	Format
+Theme	Theme
+Filter	Filter
+Git	Git
+Explorer Agent	Explorer agent
+Foldex-Teilen	Foldex share
+Android-Teilen	Android share
+System-Teilen	System share
+Sprache	Language
+Sprache der Oberfläche	Interface language
+In der Vorschau öffnen	Open in preview
+In anderer App öffnen	Open in another app
+Als Hintergrund festlegen	Set as background
+Als Hintergrundbild festlegen	Set as wallpaper
+Im Explorer anzeigen	Show in Explorer
+Im Dateimanager anzeigen	Show in file manager
+In Dateien-App anzeigen	Show in Files app
+Mit Windows teilen …	Share with Windows …
+Mit Android teilen …	Share with Android …
+Senden	Send
+In die Cloud	To the cloud
+Über deine installierten Apps und ihre Konten	Through your installed apps and their accounts
+Die App lädt mit deinem Konto hoch	The app uploads with your account
+Die Cloud-App lädt mit deinem Konto hoch – Link danach über „Freigeben“ im Explorer	The cloud app uploads with your account – share the link afterwards in Explorer
+Datei direkt senden	Send file directly
+mit der App hochladen	upload with the app
+mit deinem Konto hochladen	upload with your account
+nur Link (kein direktes Teilen)	link only (no direct sharing)
+mit oder ohne Link	with or without a link
+Datei direkt – Chat wählen	File directly – choose a chat
+In der Vorschau öffnen	Open in preview
+Eingepasst	Fitted
+Text und Code	Text and code
+Kopieren	Copy
+Verschieben	Move
+Umbenennen	Rename
+Löschen	Delete
+Eigenschaften	Properties
+Alle Einstellungen	All settings
+Einstellungen	Settings
+Installieren	Install
+Entfernen	Remove
+Aktualisieren	Refresh
+Dateien	Files
+Vorschau	Preview
+Plugins	Plugins
+Updates	Updates
+Bildeditor-KI	Image editor AI
+Lokale Modelle	Local models
+In der Vorschau öffnen	Open in preview
+Diese Dateiarten zeigt Foldex selbst – alle anderen öffnet die passende App	Foldex shows these file types itself – the matching app opens all others
+Diese Dateiarten zeigt Foldex selbst – alle anderen öffnet das Standardprogramm	Foldex shows these file types itself – the default program opens all others
+Ordner öffnen	Open folder
+Neuer Ordner	New folder
+Textdatei	Text file
+Alle wählen	Select all
+Hier einfügen	Paste here
+Pfad kopieren	Copy path
+Als ZIP komprimieren	Compress as ZIP
+Hier entpacken	Extract here
+An Schnellzugriff anheften	Pin to Quick access
+Ordner-Icon ändern	Change folder icon
+Öffnen mit …	Open with …
+Nach Name sortieren	Sort by name
+Nach Datum sortieren	Sort by date
+Nach Größe sortieren	Sort by size
+Ansicht: Liste	View: list
+Ansicht: Kacheln	View: tiles
+Hell	Light
+Dunkel	Dark
+Kompakt	Compact
+Großzügig	Generous
+Eckig	Square
+Rund	Round
+Dokumente	Documents
+Musik	Music
+Desktop	Desktop
+Downloads	Downloads
+Cloud hinzufügen	Add cloud
+PC durchsuchen (alle Laufwerke)	Search PC (all drives)
+Gerät durchsuchen	Search device
+Dateiordner	File folder
+Datei	File
+Textdokument	Text document
+Markdown-Datei	Markdown file
+PDF-Dokument	PDF document
+Microsoft Word-Dokument	Microsoft Word document
+Microsoft Excel-Tabelle	Microsoft Excel spreadsheet
+Microsoft PowerPoint-Präsentation	Microsoft PowerPoint presentation
+JPEG-Bild	JPEG image
+PNG-Bild	PNG image
+GIF-Bild	GIF image
+SVG-Grafik	SVG graphic
+MP3-Audiodatei	MP3 audio file
+Audiodatei	Audio file
+Videodatei	Video file
+ZIP-Archiv	ZIP archive
+RAR-Archiv	RAR archive
+7-Zip-Archiv	7-Zip archive
+Komprimiertes Archiv	Compressed archive
+Anwendung	Application
+Anwendungserweiterung	Application extension
+Verknüpfung	Shortcut
+Rust-Quelldatei	Rust source file
+JSON-Datei	JSON file
+HTML-Dokument	HTML document
+Geändert	Modified
+Namen kopieren	Copy names
+Bild	Image
+Audio	Audio
+Video	Video
+Text	Text
+Archiv	Archive
+Dokument	Document
+Start	Home
+Schnellzugriff	Quick access
+Elemente	items
+App aus · Rechtsklick: anmelden	App off · right-click: sign in
+Rechtsklick: Speicher anzeigen	Right-click: show storage
+Speicher	Storage
+Liste	List
+Raster	Grid
+Details	Details
+Segoe UI (Standard)	Segoe UI (default)
+Roboto (Standard)	Roboto (default)
+Interner Speicher	Internal storage
+Kamera	Camera
+SD-Karte / USB	SD card / USB
+Dieser Ordner ist leer.	This folder is empty.
+Keine Elemente entsprechen dem Filter.	No items match the filter.
+Keine Treffer in diesem Ordner.	No results in this folder.
+Ordner	Folder

@@ -1,0 +1,29 @@
+{
+  "name": "Lowercase names",
+  "id": "kleinbuchstaben",
+  "version": "1.0",
+  "author": "Foldex",
+  "description": "Renames the selected files and folders to lowercase (Photo.JPG → photo.jpg).",
+  "api": 1,
+  "commands": [
+    {
+      "id": "klein",
+      "title": "Lowercase names",
+      "description": "Rename to lowercase",
+      "when": [
+        "file",
+        "folder"
+      ],
+      "run": "klein.ps1",
+      "args": [
+        "{files}"
+      ],
+      "unix": {
+        "run": "klein.sh"
+      },
+      "output": "status",
+      "refresh": true,
+      "icon": "file"
+    }
+  ]
+}

@@ -304,10 +304,10 @@ impl AudioEditor {
             let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             ui.label(egui::RichText::new(name).size(15.0).strong());
             if self.modified {
-                ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text("Ungespeicherte Änderungen");
+                ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
             }
             ui.label(egui::RichText::new(format!("{}  →  {}", hms(self.info.duration), hms(self.st.total() / self.st.speed as f64))).color(th.sub))
-                .on_hover_text("Länge vorher → nachher");
+                .on_hover_text(crate::i18n::tr("Länge vorher → nachher"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if edicons::btn(ui, th, E::Close, if self.modified { "Schließen – ungespeicherte Änderungen gehen verloren" } else { "Schließen" }, true).clicked() {
@@ -332,7 +332,7 @@ impl AudioEditor {
                 }
                 if busy {
                     ui.spinner();
-                    ui.label(egui::RichText::new("Wird gespeichert …").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Wird gespeichert …")).color(th.sub));
                 }
             });
         });
@@ -403,26 +403,26 @@ impl AudioEditor {
         edicons::heading(ui, th, E::Sliders, "Effekte");
         ui.add_space(4.0);
         egui::Grid::new("aud_fx").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-            ui.label("Einblenden");
+            ui.label(crate::i18n::tr("Einblenden"));
             ui.add(egui::Slider::new(&mut st.fade_in, 0.0..=(total as f32 / 2.0).max(0.1)).suffix(" s"));
             ui.end_row();
-            ui.label("Ausblenden");
+            ui.label(crate::i18n::tr("Ausblenden"));
             ui.add(egui::Slider::new(&mut st.fade_out, 0.0..=(total as f32 / 2.0).max(0.1)).suffix(" s"));
             ui.end_row();
-            ui.label("Lautstärke");
+            ui.label(crate::i18n::tr("Lautstärke"));
             ui.add(egui::Slider::new(&mut st.gain_db, -30.0..=20.0).suffix(" dB"));
             ui.end_row();
-            ui.label("Geschwindigkeit");
-            ui.add(egui::Slider::new(&mut st.speed, 0.5..=2.0).suffix("×").fixed_decimals(2)).on_hover_text("Tonhöhe bleibt gleich (beim Speichern)");
+            ui.label(crate::i18n::tr("Geschwindigkeit"));
+            ui.add(egui::Slider::new(&mut st.speed, 0.5..=2.0).suffix("×").fixed_decimals(2)).on_hover_text(crate::i18n::tr("Tonhöhe bleibt gleich (beim Speichern)"));
             ui.end_row();
             ui.label("");
             ui.horizontal(|ui| {
-                ui.checkbox(&mut st.normalize, "Normalisieren").on_hover_text("Gleichmäßige Lautheit (EBU R128, −16 LUFS)");
-                ui.checkbox(&mut st.mono, "Mono");
-                ui.checkbox(&mut st.reverse, "Rückwärts");
+                ui.checkbox(&mut st.normalize, crate::i18n::tr("Normalisieren")).on_hover_text(crate::i18n::tr("Gleichmäßige Lautheit (EBU R128, −16 LUFS)"));
+                ui.checkbox(&mut st.mono, crate::i18n::tr("Mono"));
+                ui.checkbox(&mut st.reverse, crate::i18n::tr("Rückwärts"));
             });
             ui.end_row();
-            ui.label("Format");
+            ui.label(crate::i18n::tr("Format"));
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("aud_fmt").selected_text(FORMATS.iter().find(|f| f.0 == self.format).map_or("", |f| f.1)).show_ui(ui, |ui| {
                     for (e, n) in FORMATS {
@@ -457,7 +457,7 @@ impl AudioEditor {
             ui.label(egui::RichText::new(m).color(if *err { th.danger } else { th.accent }));
         }
         ui.add_space(6.0);
-        ui.label(egui::RichText::new("In der Wellenform ziehen = auswählen · Klick = Abspielstelle · Mausrad = zoomen, Umschalt+Rad = verschieben · Leertaste spielt ab").size(11.5).color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("In der Wellenform ziehen = auswählen · Klick = Abspielstelle · Mausrad = zoomen, Umschalt+Rad = verschieben · Leertaste spielt ab")).size(11.5).color(th.sub));
         self.keys(ui, &mut out);
         out
     }

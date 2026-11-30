@@ -1404,7 +1404,7 @@ impl ShareWin {
         if !busy && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             open = false;
         }
-        egui::Window::new("Teilen")
+        egui::Window::new(crate::i18n::tr("Teilen"))
             .title_bar(false)
             .frame(frame)
             .collapsible(false)
@@ -1418,7 +1418,7 @@ impl ShareWin {
             .show(ctx, |ui| {
                 // Kopf wie bei den anderen Foldex-Fenstern: Titel links, Schließen rechts
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Teilen").size(17.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Teilen")).size(17.0).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add_enabled_ui(!busy, |ui| close_button(ui, th)).inner.clicked() {
                             open = false;
@@ -1426,7 +1426,7 @@ impl ShareWin {
                         // Teilen-Menü des Systems (Windows-Teilen bzw. Android-Auswahl)
                         if NATIVE_SHARE && !self.files.is_empty() {
                             let os = if cfg!(target_os = "android") { "Android" } else { "Windows" };
-                            let b = ui.add_enabled(!busy, egui::Button::new(egui::RichText::new("Nochmal teilen").size(13.0)).min_size(vec2(0.0, if cfg!(target_os = "android") { 40.0 } else { 30.0 })).rounding(8.0));
+                            let b = ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Nativ teilen")).size(13.0)).min_size(vec2(0.0, if cfg!(target_os = "android") { 40.0 } else { 30.0 })).rounding(8.0));
                             if b.on_hover_text(format!("Teilen-Menü von {os} öffnen")).clicked() {
                                 if let Err(e) = native_share(self.hwnd, &self.files, None) {
                                     self.result = Some(Err(format!("Teilen-Menü von {os}: {e}")));
@@ -1464,7 +1464,7 @@ impl ShareWin {
         let done = j.prog.load(Relaxed);
         let frac = (done as f32 / j.total as f32).clamp(0.0, 1.0);
         let mut cancel = false;
-        egui::Window::new("share_progress")
+        egui::Window::new(crate::i18n::tr("share_progress"))
             .title_bar(false)
             .frame(Self::popup_frame(ctx, th, th.line))
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
@@ -1483,7 +1483,7 @@ impl ShareWin {
                     let pct = if frac >= 1.0 { "Server antwortet …".to_string() } else { format!("{} %", (frac * 100.0) as u32) };
                     ui.label(egui::RichText::new(format!("{pct}   ·   {} von {}", crate::fsops::human(done.min(j.total)), crate::fsops::human(j.total))).size(12.0).color(th.sub));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Abbrechen").clicked() {
+                        if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                             cancel = true;
                         }
                     });
@@ -1501,7 +1501,7 @@ impl ShareWin {
         let mut close = false;
         let ok_col = crate::gitui::status_color(crate::git::St::Added, th);
         let accent = if r.is_ok() { ok_col.gamma_multiply(0.7) } else { th.danger.gamma_multiply(0.8) };
-        egui::Window::new("share_result")
+        egui::Window::new(crate::i18n::tr("share_result"))
             .title_bar(false)
             .frame(Self::popup_frame(ctx, th, accent))
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
@@ -1530,13 +1530,13 @@ impl ShareWin {
                                     ctx.copy_text(l.clone());
                                     self.copied = true;
                                 }
-                                if ui.add(egui::Button::new("Öffnen").min_size(vec2(90.0, 30.0))).clicked() {
+                                if ui.add(egui::Button::new(crate::i18n::tr("Öffnen")).min_size(vec2(90.0, 30.0))).clicked() {
                                     for u in l.lines() {
                                         let _ = open::that_detached(u);
                                     }
                                 }
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.add(egui::Button::new("Schließen").min_size(vec2(90.0, 30.0))).clicked() {
+                                    if ui.add(egui::Button::new(crate::i18n::tr("Schließen")).min_size(vec2(90.0, 30.0))).clicked() {
                                         close = true;
                                     }
                                 });
@@ -1544,7 +1544,7 @@ impl ShareWin {
                         } else {
                             ui.add_space(10.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add(egui::Button::new("Schließen").min_size(vec2(90.0, 30.0))).clicked() {
+                                if ui.add(egui::Button::new(crate::i18n::tr("Schließen")).min_size(vec2(90.0, 30.0))).clicked() {
                                     close = true;
                                 }
                             });
@@ -1554,13 +1554,13 @@ impl ShareWin {
                         ui.horizontal(|ui| {
                             let (ir, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
                             ui::draw(ui.painter(), ir, Ic::Info, th.danger);
-                            ui.label(egui::RichText::new("Teilen fehlgeschlagen").size(16.0).strong());
+                            ui.label(egui::RichText::new(crate::i18n::tr("Teilen fehlgeschlagen")).size(16.0).strong());
                         });
                         ui.add_space(4.0);
                         ui.add(egui::Label::new(egui::RichText::new(e).size(12.5)).wrap());
                         ui.add_space(10.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add(egui::Button::new("Schließen").min_size(vec2(90.0, 30.0))).clicked() {
+                            if ui.add(egui::Button::new(crate::i18n::tr("Schließen")).min_size(vec2(90.0, 30.0))).clicked() {
                                 close = true;
                             }
                         });
@@ -1588,7 +1588,7 @@ impl ShareWin {
         let mut upload = false;
         let green = rgb(0x25d366);
         let Some(w) = &mut self.wa else { return };
-        egui::Window::new("An WhatsApp senden")
+        egui::Window::new(crate::i18n::tr("An WhatsApp senden"))
             .open(&mut open)
             .frame(Self::popup_frame(ctx, th, green.gamma_multiply(0.6)))
             .collapsible(false)
@@ -1600,6 +1600,7 @@ impl ShareWin {
                 ui.add(egui::Label::new(egui::RichText::new(names_str(&files)).size(12.5).color(th.sub)).truncate());
                 ui.add_space(8.0);
                 let card = |ui: &mut egui::Ui, title: &str, text: &str, button: &str, enabled: bool| -> bool {
+                    let (title, button) = (crate::i18n::tr(title), crate::i18n::tr(button));
                     let mut clicked = false;
                     egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(8.0)).inner_margin(Margin::symmetric(12.0, 10.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -1669,17 +1670,17 @@ impl ShareWin {
                     });
                 }
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new("Nachricht").size(12.5).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Nachricht")).size(12.5).color(th.sub));
                 ui.add(egui::TextEdit::multiline(&mut w.message).desired_rows(2).desired_width(f32::INFINITY));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let label = if w.copied { "Kopiert ✓" } else { "Kopieren" };
-                    if ui.add_enabled(!w.message.trim().is_empty(), egui::Button::new(label).min_size(vec2(100.0, 30.0))).on_hover_text("Nachricht (mit Link) in die Zwischenablage").clicked() {
+                    if ui.add_enabled(!w.message.trim().is_empty(), egui::Button::new(label).min_size(vec2(100.0, 30.0))).on_hover_text(crate::i18n::tr("Nachricht (mit Link) in die Zwischenablage")).clicked() {
                         ctx.copy_text(w.message.clone());
                         w.copied = true;
                     }
-                    let send = egui::Button::new(egui::RichText::new("In WhatsApp senden").strong().color(Color32::WHITE)).fill(green).min_size(vec2(160.0, 30.0));
-                    if ui.add_enabled(!w.message.trim().is_empty() && !uploading, send).on_hover_text("Öffnet WhatsApps Chat-Auswahl mit dieser Nachricht").clicked() {
+                    let send = egui::Button::new(egui::RichText::new(crate::i18n::tr("In WhatsApp senden")).strong().color(Color32::WHITE)).fill(green).min_size(vec2(160.0, 30.0));
+                    if ui.add_enabled(!w.message.trim().is_empty() && !uploading, send).on_hover_text(crate::i18n::tr("Öffnet WhatsApps Chat-Auswahl mit dieser Nachricht")).clicked() {
                         // Desktop-App über das offizielle Schema, sonst der universelle wa.me-Link (öffnet Web bzw. App)
                         let url = if w.aumid.is_empty() { format!("https://wa.me/?text={}", enc(&w.message)) } else { format!("whatsapp://send?text={}", enc(&w.message)) };
                         match open::that_detached(url) {
@@ -1721,7 +1722,7 @@ impl ShareWin {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        egui::Window::new("ls_picker")
+        egui::Window::new(crate::i18n::tr("ls_picker"))
             .title_bar(false)
             .frame(Self::popup_frame(ctx, th, th.line))
             .collapsible(false)
@@ -1738,7 +1739,7 @@ impl ShareWin {
                     ui.painter().circle_filled(r.center(), 5.0, green);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(egui::RichText::new("An ein Gerät senden").size(16.5).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("An ein Gerät senden")).size(16.5).strong());
                         ui.label(egui::RichText::new(format!("über LocalSend · als „{}“", me.alias)).size(12.0).color(th.sub));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
@@ -1815,7 +1816,7 @@ impl ShareWin {
                         rescan = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Abbrechen").min_size(vec2(100.0, 30.0))).clicked() {
+                        if ui.add(egui::Button::new(crate::i18n::tr("Abbrechen")).min_size(vec2(100.0, 30.0))).clicked() {
                             close = true;
                         }
                         if !devices.is_empty() {
@@ -1840,7 +1841,7 @@ impl ShareWin {
 
     fn body(&mut self, ui: &mut egui::Ui, th: &Theme, ctx: &egui::Context) {
         if self.files.is_empty() {
-            ui.label(egui::RichText::new("Keine Dateien ausgewählt (Ordner vorher komprimieren).").color(th.danger));
+            ui.label(egui::RichText::new(crate::i18n::tr("Keine Dateien ausgewählt (Ordner vorher komprimieren).")).color(th.danger));
             return;
         }
         // Kopf: Vorschau, Name(n), Größe
@@ -1867,12 +1868,13 @@ impl ShareWin {
         if self.apps_rx.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(egui::RichText::new("suche installierte Apps …").size(12.0).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("suche installierte Apps …")).size(12.0).color(th.sub));
             });
         }
 
         let mut pick: Option<Target> = None;
         let group = |ui: &mut egui::Ui, title: &str, sub: &str| {
+            let (title, sub) = (crate::i18n::tr(title), crate::i18n::tr(sub));
             ui.add_space(12.0);
             ui.label(egui::RichText::new(title).size(13.5).strong());
             ui.label(egui::RichText::new(sub).size(11.5).color(th.sub));
@@ -1918,14 +1920,14 @@ impl ShareWin {
             }
             if let Host::Custom(i) = h {
                 resp.context_menu(|ui| {
-                    if ui.button("Bearbeiten …").clicked() {
+                    if ui.button(crate::i18n::tr("Bearbeiten …")).clicked() {
                         if let Some(c) = h.custom() {
                             let max_text = if c.max_mb > 0 { c.max_mb.to_string() } else { String::new() };
                             dlg = Some(HostDialog { edit: Some(i as usize), draft: c, max_text, err: None });
                         }
                         ui.close_menu();
                     }
-                    if ui.button("Entfernen").clicked() {
+                    if ui.button(crate::i18n::tr("Entfernen")).clicked() {
                         remove = Some(i as usize);
                         ui.close_menu();
                     }
@@ -1933,7 +1935,7 @@ impl ShareWin {
             }
         });
         if hosts.iter().any(|h| matches!(h, Host::Custom(_))) {
-            ui.label(egui::RichText::new("Eigene Dienste: Rechtsklick auf die Kachel zum Bearbeiten oder Entfernen.").size(11.0).color(th.sub));
+            ui.label(egui::RichText::new(crate::i18n::tr("Eigene Dienste: Rechtsklick auf die Kachel zum Bearbeiten oder Entfernen.")).size(11.0).color(th.sub));
         }
         if dlg.is_some() {
             self.host_dlg = dlg;
@@ -1977,10 +1979,10 @@ impl ShareWin {
             .fixed_size([480f32.min(ctx.screen_rect().width() - 24.0), 0.0])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                ui.label(egui::RichText::new("Foldex sendet die Datei per POST als Formular (multipart/form-data) und nimmt den Link aus der Antwort.").size(12.0).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Foldex sendet die Datei per POST als Formular (multipart/form-data) und nimmt den Link aus der Antwort.")).size(12.0).color(th.sub));
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Vorlage:").size(12.0).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Vorlage:")).size(12.0).color(th.sub));
                     for (n, url, field, resp) in [("0x0.st", "https://0x0.st", "file", ""), ("x0.at", "https://x0.at", "file", ""), ("bashupload", "https://bashupload.com", "file", "")] {
                         if ui.small_button(n).clicked() {
                             d.draft = CustomHost { name: n.into(), url: url.into(), field: field.into(), response: resp.into(), ..Default::default() };
@@ -2012,10 +2014,10 @@ impl ShareWin {
                 }
                 ui.add_space(10.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new("Speichern").color(Color32::WHITE)).fill(th.accent).min_size(vec2(110.0, 30.0))).clicked() {
+                    if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Speichern")).color(Color32::WHITE)).fill(th.accent).min_size(vec2(110.0, 30.0))).clicked() {
                         save = true;
                     }
-                    if ui.add(egui::Button::new("Abbrechen").min_size(vec2(100.0, 30.0))).clicked() {
+                    if ui.add(egui::Button::new(crate::i18n::tr("Abbrechen")).min_size(vec2(100.0, 30.0))).clicked() {
                         cancel = true;
                     }
                 });
@@ -2104,6 +2106,7 @@ fn grid(ui: &mut egui::Ui, cols: usize, n: usize, mut cell: impl FnMut(&mut egui
 
 /// Kachel: Programmsymbol (bzw. farbiges Monogramm), Name, Hinweis.
 fn tile(ui: &mut egui::Ui, th: &Theme, w: f32, name: &str, hint: &str, icon: Option<&egui::TextureHandle>, color: Color32) -> egui::Response {
+    let (name, hint) = (crate::i18n::tr(name), crate::i18n::tr(hint));
     let (r, resp) = ui.allocate_exact_size(vec2(w, 54.0), Sense::click());
     let hot = resp.hovered();
     ui.painter().rect(r, 10.0, if hot { th.hover } else { th.field }, Stroke::new(1.0, if hot { color.gamma_multiply(0.8) } else { th.line }));

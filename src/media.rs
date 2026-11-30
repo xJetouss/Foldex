@@ -1147,7 +1147,7 @@ impl Player {
                     ui.set_width(214.0);
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     if has_video {
-                        ui.label(egui::RichText::new("Qualität").size(12.0).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Qualität")).size(12.0).strong());
                         ui.horizontal_wrapped(|ui| {
                             ui.selectable_value(&mut quality, 0, "Auto");
                             for q in &qualities {
@@ -1358,14 +1358,14 @@ impl Drop for Player {
 fn speed_ui(ui: &mut egui::Ui, th: &Theme, speed: &mut f32, drag: &mut Option<f32>, custom: &mut Option<String>) {
     let shown = drag.unwrap_or(*speed);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Wiedergabegeschwindigkeit").size(12.0).strong());
+        ui.label(egui::RichText::new(crate::i18n::tr("Wiedergabegeschwindigkeit")).size(12.0).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (b, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
             if resp.hovered() || custom.is_some() {
                 ui.painter().rect_filled(b, 4.0, th.hover);
             }
             pencil_icon(ui.painter(), b.shrink(5.0), if custom.is_some() { th.accent } else { th.sub });
-            if resp.on_hover_text("Eigene Geschwindigkeit eingeben").clicked() {
+            if resp.on_hover_text(crate::i18n::tr("Eigene Geschwindigkeit eingeben")).clicked() {
                 *custom = match custom {
                     Some(_) => None,
                     None => Some(String::new()),
@@ -1422,7 +1422,7 @@ fn speed_ui(ui: &mut egui::Ui, th: &Theme, speed: &mut f32, drag: &mut Option<f3
             }
             ui.label("×");
             let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let ok = ui.add_enabled(parse_speed(text).is_some(), egui::Button::new("Übernehmen").small()).clicked();
+            let ok = ui.add_enabled(parse_speed(text).is_some(), egui::Button::new(crate::i18n::tr("Übernehmen")).small()).clicked();
             if enter || ok {
                 if let Some(v) = parse_speed(text) {
                     *speed = v;
@@ -1431,7 +1431,7 @@ fn speed_ui(ui: &mut egui::Ui, th: &Theme, speed: &mut f32, drag: &mut Option<f3
             }
         });
         if !text.trim().is_empty() && parse_speed(text).is_none() {
-            ui.label(egui::RichText::new("Bitte eine positive Zahl eingeben").size(11.0).color(th.danger));
+            ui.label(egui::RichText::new(crate::i18n::tr("Bitte eine positive Zahl eingeben")).size(11.0).color(th.danger));
         } else {
             ui.label(egui::RichText::new(format!("{}× bis {}×, auch über 2×", speed_label(MIN_CUSTOM).trim_end_matches('×'), MAX_SPEED)).size(11.0).color(th.sub));
         }

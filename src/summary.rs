@@ -164,7 +164,7 @@ impl Summary {
                     ui.horizontal(|ui| {
                         crate::ui::draw(ui.painter(), egui::Rect::from_min_size(ui.cursor().min, vec2(16.0, 16.0)), crate::ui::Ic::Spark, th.accent);
                         ui.add_space(20.0);
-                        ui.label(egui::RichText::new("KI-Zusammenfassung").strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("KI-Zusammenfassung")).strong());
                     });
                     match (&self.ai, &self.ai_rx, &self.cfg) {
                         (Some(Ok(t)), _, _) => {
@@ -176,15 +176,15 @@ impl Summary {
                         (None, Some(_), _) => {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.label(egui::RichText::new("schreibt …").color(th.sub));
+                                ui.label(egui::RichText::new(crate::i18n::tr("schreibt …")).color(th.sub));
                             });
                         }
                         (None, None, None) => {
-                            ui.label(egui::RichText::new("Kein KI-Modell eingerichtet – Einstellungen → KI oder → Lokale Modelle. Die Zahlen unten gibt es trotzdem.").size(12.5).color(th.sub));
+                            ui.label(egui::RichText::new(crate::i18n::tr("Kein KI-Modell eingerichtet – Einstellungen → KI oder → Lokale Modelle. Die Zahlen unten gibt es trotzdem.")).size(12.5).color(th.sub));
                         }
                         (None, None, Some(_)) => {
                             if self.rx.is_some() {
-                                ui.label(egui::RichText::new("wartet auf die Auswertung …").color(th.sub));
+                                ui.label(egui::RichText::new(crate::i18n::tr("wartet auf die Auswertung …")).color(th.sub));
                             }
                         }
                     }
@@ -269,7 +269,7 @@ fn folder_ui(ui: &mut egui::Ui, th: &Theme, f: &FolderStats, base: &Path, open_p
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new(right).size(12.0).color(th.sub));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    if ui.add(egui::Label::new(egui::RichText::new(rel(base, p)).size(12.5)).truncate().sense(egui::Sense::click())).on_hover_text("Im Explorer zeigen").clicked() {
+                    if ui.add(egui::Label::new(egui::RichText::new(rel(base, p)).size(12.5)).truncate().sense(egui::Sense::click())).on_hover_text(crate::i18n::tr("Im Explorer zeigen")).clicked() {
                         *open_path = Some(p.clone());
                     }
                 });

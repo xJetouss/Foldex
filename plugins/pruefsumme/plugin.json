@@ -1,15 +1,15 @@
 {
-  "name": "Prüfsumme (SHA-256)",
+  "name": "Checksum (SHA-256)",
   "id": "pruefsumme",
   "version": "1.0",
   "author": "Foldex",
-  "description": "Zeigt die SHA-256-Prüfsumme der markierten Dateien – zum Vergleichen mit Download-Seiten.",
+  "description": "Shows the SHA-256 checksum of the selected files – to compare with download pages.",
   "api": 1,
   "commands": [
     {
       "id": "sha256",
-      "title": "Prüfsumme (SHA-256)",
-      "description": "SHA-256 der markierten Dateien",
+      "title": "Checksum (SHA-256)",
+      "description": "SHA-256 of the selected files",
       "when": [
         "file"
       ],

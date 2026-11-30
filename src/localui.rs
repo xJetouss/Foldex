@@ -137,10 +137,10 @@ pub fn settings_ui(ui: &mut egui::Ui, th: &Theme, profiles: &mut Vec<ModelProfil
         pg.msg = Some((err, m));
     }
     let mut open_gen = false;
-    ui.label(egui::RichText::new("Lokale Modelle – statt LM Studio").size(14.5).strong());
+    ui.label(egui::RichText::new(crate::i18n::tr("Lokale Modelle – statt LM Studio")).size(14.5).strong());
     ui.label(egui::RichText::new(format!("Text- und Bildmodelle laden und direkt hier ausführen. Nichts verlässt den PC. Gespeichert in {}.", ll::root().display())).size(12.0).color(th.sub));
     if !ll::supported() {
-        ui.label(egui::RichText::new("Bisher nur für Windows (x64)").color(th.danger));
+        ui.label(egui::RichText::new(crate::i18n::tr("Bisher nur für Windows (x64)")).color(th.danger));
         return false;
     }
     let pc = ll::pc();
@@ -148,14 +148,14 @@ pub fn settings_ui(ui: &mut egui::Ui, th: &Theme, profiles: &mut Vec<ModelProfil
         let gpu = if pc.vram_mb > 0 { format!("{} · {} Grafikspeicher", pc.gpu, gb(pc.vram_mb * 1048 / 1000)) } else { "keine eigene Grafikkarte erkannt".into() };
         ui.label(egui::RichText::new(format!("Dieser PC: {gpu} · {} RAM", gb(pc.ram_mb * 1048 / 1000))).size(12.0).color(th.sub));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.checkbox(&mut pg.only_fit, "Nur passende").on_hover_text("Modelle ausblenden, die für diesen PC zu groß sind oder nicht laufen");
+            ui.checkbox(&mut pg.only_fit, crate::i18n::tr("Nur passende")).on_hover_text(crate::i18n::tr("Modelle ausblenden, die für diesen PC zu groß sind oder nicht laufen"));
         });
     });
     ui.add_space(4.0);
     if let Some(m) = ll::server_model() {
         card(ui, th, |ui| {
             row(ui, th, &format!("Läuft: {m}"), &format!("Lokaler Server auf {}", ll::BASE), true, None, |ui| {
-                if ui.button("Stoppen").on_hover_text("Modell aus dem Speicher nehmen").clicked() {
+                if ui.button(crate::i18n::tr("Stoppen")).on_hover_text(crate::i18n::tr("Modell aus dem Speicher nehmen")).clicked() {
                     ll::stop_server();
                 }
             });
@@ -184,7 +184,7 @@ pub fn settings_ui(ui: &mut egui::Ui, th: &Theme, profiles: &mut Vec<ModelProfil
             // weitere Bildmodelle: Hugging Face oder Civitai
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Mehr Bildmodelle von").size(13.5).strong());
+                ui.label(egui::RichText::new(crate::i18n::tr("Mehr Bildmodelle von")).size(13.5).strong());
                 for (c, l) in [(false, "Hugging Face"), (true, "Civitai")] {
                     if ui.selectable_label(pg.civitai == c, l).clicked() {
                         pg.civitai = c;
@@ -210,7 +210,7 @@ fn downloads_ui(ui: &mut egui::Ui, th: &Theme) {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(format!("Downloads ({})", dls.len())).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Alle abbrechen").on_hover_text("Angefangene Dateien werden beim nächsten Mal fortgesetzt").clicked() {
+                if ui.button(crate::i18n::tr("Alle abbrechen")).on_hover_text(crate::i18n::tr("Angefangene Dateien werden beim nächsten Mal fortgesetzt")).clicked() {
                     ll::cancel_downloads();
                 }
             });
@@ -227,13 +227,13 @@ fn downloads_ui(ui: &mut egui::Ui, th: &Theme) {
 /// Knöpfe für ein installiertes Textmodell: im Chat verfügbar machen, löschen
 fn text_buttons(ui: &mut egui::Ui, th: &Theme, stem: &str, path: &Path, profiles: &mut Vec<ModelProfile>) {
     // Dateien von LM Studio bleiben dort – nur eigene lassen sich löschen
-    if ll::is_own(path) && ui.button("Löschen").clicked() && ll::delete_file(path).is_ok() {
+    if ll::is_own(path) && ui.button(crate::i18n::tr("Löschen")).clicked() && ll::delete_file(path).is_ok() {
         profiles.retain(|p| !(ll::is_builtin(&p.url) && p.model == stem));
     }
     let used = profiles.iter().any(|p| ll::is_builtin(&p.url) && p.model == stem);
     if used {
-        ui.label(egui::RichText::new("✓ in Chats").color(th.accent)).on_hover_text("Steht unter KI-Chats und als Modell der Explorer-KI zur Auswahl");
-    } else if ui.add(egui::Button::new(egui::RichText::new("In Chats nutzen").strong())).on_hover_text("Als Modell für Chat und Explorer-KI hinzufügen").clicked() {
+        ui.label(egui::RichText::new(crate::i18n::tr("✓ in Chats")).color(th.accent)).on_hover_text(crate::i18n::tr("Steht unter KI-Chats und als Modell der Explorer-KI zur Auswahl"));
+    } else if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("In Chats nutzen")).strong())).on_hover_text(crate::i18n::tr("Als Modell für Chat und Explorer-KI hinzufügen")).clicked() {
         profiles.push(profile_for(stem));
     }
 }
@@ -262,7 +262,7 @@ fn text_tab(ui: &mut egui::Ui, th: &Theme, profiles: &mut Vec<ModelProfile>, onl
     let installed = ll::installed_text();
     heading(ui, &format!("Installiert ({})", installed.len()));
     if installed.is_empty() {
-        ui.label(egui::RichText::new("Noch keins – unten eins auswählen.").size(12.0).color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Noch keins – unten eins auswählen.")).size(12.0).color(th.sub));
     }
     for (stem, path, size) in &installed {
         let name = ll::TEXT.iter().find(|m| ll::text_path(m).file_stem().is_some_and(|s| s.to_string_lossy() == *stem)).map_or(stem.as_str(), |m| m.name);
@@ -323,18 +323,18 @@ fn image_tab(ui: &mut egui::Ui, th: &Theme, only_fit: bool) -> bool {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(format!("Installiert ({})", cat_on.len() + own.len())).size(13.5).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add_enabled(!cat_on.is_empty() || !own.is_empty(), egui::Button::new(egui::RichText::new("Bild erzeugen …").strong())).on_disabled_hover_text("Erst ein Bildmodell laden").clicked() {
+            if ui.add_enabled(!cat_on.is_empty() || !own.is_empty(), egui::Button::new(egui::RichText::new(crate::i18n::tr("Bild erzeugen …")).strong())).on_disabled_hover_text(crate::i18n::tr("Erst ein Bildmodell laden")).clicked() {
                 open = true;
             }
         });
     });
     if cat_on.is_empty() && own.is_empty() {
-        ui.label(egui::RichText::new("Noch keins – unten eins auswählen. Bilder erzeugen geht dann auch über KI → „Bild erzeugen“.").size(12.0).color(th.sub));
+        ui.label(egui::RichText::new(crate::i18n::tr("Noch keins – unten eins auswählen. Bilder erzeugen geht dann auch über KI → „Bild erzeugen“.")).size(12.0).color(th.sub));
     }
     for m in &cat_on {
         card(ui, th, |ui| {
             row(ui, th, m.name, &format!("{} · {}", m.desc, gb(m.files_mb() as u64)), true, Some(ll::fit_image(m.largest_mb() as u64, m.files_mb() as u64)), |ui| {
-                if ui.button("Löschen").on_hover_text("Bildmodell löschen (mitbenutzte Dateien bleiben)").clicked() {
+                if ui.button(crate::i18n::tr("Löschen")).on_hover_text(crate::i18n::tr("Bildmodell löschen (mitbenutzte Dateien bleiben)")).clicked() {
                     let _ = ll::delete_image(m);
                 }
             });
@@ -344,7 +344,7 @@ fn image_tab(ui: &mut egui::Ui, th: &Theme, only_fit: bool) -> bool {
         let mb = size / 1_000_000;
         card(ui, th, |ui| {
             row(ui, th, stem, &format!("Eigenes Modell · {} · {}{}", ll::family_of(path).label(), gb(mb), extra_note(ll::family_of(path))), true, Some(ll::fit_image(mb, mb)), |ui| {
-                if ui.button("Löschen").clicked() {
+                if ui.button(crate::i18n::tr("Löschen")).clicked() {
                     let _ = ll::delete_file(path);
                 }
             });
@@ -357,7 +357,7 @@ fn image_tab(ui: &mut egui::Ui, th: &Theme, only_fit: bool) -> bool {
         card(ui, th, |ui| {
             row(ui, th, m.name, &format!("{} · {}", m.desc, gb(m.total_mb() as u64)), m.installed(), Some(fit), |ui| {
                 if m.installed() {
-                    if ui.button("Löschen").on_hover_text("Bearbeitungsmodell löschen (mitbenutzte Zusatzdateien bleiben)").clicked() {
+                    if ui.button(crate::i18n::tr("Löschen")).on_hover_text(crate::i18n::tr("Bearbeitungsmodell löschen (mitbenutzte Zusatzdateien bleiben)")).clicked() {
                         let _ = ll::delete_edit(m);
                     }
                 } else if let Some((f, t)) = m.progress() {
@@ -399,7 +399,7 @@ fn hf_ui(ui: &mut egui::Ui, th: &Theme, hf: &mut Hf, kind: HfKind, only_fit_flag
         let hint = if kind == HfKind::Text { "Filtern, z. B. qwen, llama, mistral, coder …" } else { "Filtern, z. B. anime, photo, xl, pixel …" };
         let r = ui.add(egui::TextEdit::singleline(&mut hf.query).hint_text(hint).desired_width((ui.available_width() - 90.0).max(120.0)));
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.button("Suchen").clicked() || enter {
+        if ui.button(crate::i18n::tr("Suchen")).clicked() || enter {
             hf.loaded_for = None;
         }
     });
@@ -488,7 +488,7 @@ fn hf_ui(ui: &mut egui::Ui, th: &Theme, hf: &mut Hf, kind: HfKind, only_fit_flag
                 if let Some(p) = &pick {
                     let dest = ll::hf_dest(p, kind == HfKind::Text);
                     if dest.is_file() {
-                        ui.label(egui::RichText::new("✓ geladen").color(th.accent));
+                        ui.label(egui::RichText::new(crate::i18n::tr("✓ geladen")).color(th.accent));
                     } else if let Some((f, t)) = ll::queued(&dest) {
                         progress(ui, th, f, &t);
                     } else if primary(ui, &mb.map_or_else(|| "Laden".to_string(), |mb| format!("Laden ({})", gb(mb)))) {
@@ -509,10 +509,10 @@ fn hf_ui(ui: &mut egui::Ui, th: &Theme, hf: &mut Hf, kind: HfKind, only_fit_flag
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     let dest = ll::hf_dest(f, kind == HfKind::Text);
                                     if dest.is_file() {
-                                        ui.label(egui::RichText::new("✓ geladen").color(th.accent));
+                                        ui.label(egui::RichText::new(crate::i18n::tr("✓ geladen")).color(th.accent));
                                     } else if let Some((fr, t)) = ll::queued(&dest) {
                                         progress(ui, th, fr, &t);
-                                    } else if ui.small_button("Laden").clicked() {
+                                    } else if ui.small_button(crate::i18n::tr("Laden")).clicked() {
                                         install(kind, &r.id, f, &r.files, fam);
                                     }
                                     // Name gekürzt im Rest der Zeile
@@ -608,7 +608,7 @@ fn hidden_hint(ui: &mut egui::Ui, th: &Theme, hidden: usize, only_fit: &mut bool
         return;
     }
     ui.horizontal(|ui| {
-        if ui.small_button("Alle zeigen").clicked() {
+        if ui.small_button(crate::i18n::tr("Alle zeigen")).clicked() {
             *only_fit = false;
         }
         ui.add(egui::Label::new(egui::RichText::new(format!("{hidden} Treffer ausgeblendet – zu groß für diesen PC oder hier nicht lauffähig")).size(12.0).color(th.sub)).truncate());
@@ -636,20 +636,20 @@ fn civ_ui(ui: &mut egui::Ui, th: &Theme, cv: &mut Civ, only_fit_flag: &mut bool)
     let only_fit = *only_fit_flag;
     let key = cv.key.get_or_insert_with(|| crate::ai::load_key(ll::CIVITAI_KEY)).clone();
     ui.horizontal(|ui| {
-        let r = ui.add(egui::TextEdit::singleline(&mut cv.query).hint_text("Filtern, z. B. realistic, anime, pony, juggernaut …").desired_width((ui.available_width() - 90.0).max(120.0)));
+        let r = ui.add(egui::TextEdit::singleline(&mut cv.query).hint_text(crate::i18n::tr("Filtern, z. B. realistic, anime, pony, juggernaut …")).desired_width((ui.available_width() - 90.0).max(120.0)));
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.button("Suchen").clicked() || enter {
+        if ui.button(crate::i18n::tr("Suchen")).clicked() || enter {
             cv.loaded_for = None;
         }
     });
-    ui.label(egui::RichText::new("Die größte Sammlung von Stable-Diffusion-Modellen (SD 1.5, SDXL, Pony, Illustrious), ohne Erwachseneninhalte, nach Downloads sortiert.").size(11.5).color(th.sub));
+    ui.label(egui::RichText::new(crate::i18n::tr("Die größte Sammlung von Stable-Diffusion-Modellen (SD 1.5, SDXL, Pony, Illustrious), ohne Erwachseneninhalte, nach Downloads sortiert.")).size(11.5).color(th.sub));
     // Civitai lässt nur mit (kostenlosem) Schlüssel herunterladen
     card(ui, th, |ui| match &key {
         Some(_) => {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("✓ Civitai-Schlüssel hinterlegt (verschlüsselt gespeichert)").size(12.0).color(th.accent));
+                ui.label(egui::RichText::new(crate::i18n::tr("✓ Civitai-Schlüssel hinterlegt (verschlüsselt gespeichert)")).size(12.0).color(th.accent));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Entfernen").clicked() {
+                    if ui.small_button(crate::i18n::tr("Entfernen")).clicked() {
                         crate::ai::delete_key(ll::CIVITAI_KEY);
                         cv.key = None;
                     }
@@ -657,14 +657,14 @@ fn civ_ui(ui: &mut egui::Ui, th: &Theme, cv: &mut Civ, only_fit_flag: &mut bool)
             });
         }
         None => {
-            ui.label(egui::RichText::new("Zum Herunterladen verlangt Civitai einen kostenlosen API-Schlüssel: civitai.com → Konto → Einstellungen → API Keys.").size(12.0));
+            ui.label(egui::RichText::new(crate::i18n::tr("Zum Herunterladen verlangt Civitai einen kostenlosen API-Schlüssel: civitai.com → Konto → Einstellungen → API Keys.")).size(12.0));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut cv.key_input).password(true).hint_text("API-Schlüssel einfügen").desired_width((ui.available_width() - 190.0).max(120.0)));
-                if ui.add_enabled(!cv.key_input.trim().is_empty(), egui::Button::new("Speichern")).clicked() && crate::ai::save_key(ll::CIVITAI_KEY, cv.key_input.trim()).is_ok() {
+                ui.add(egui::TextEdit::singleline(&mut cv.key_input).password(true).hint_text(crate::i18n::tr("API-Schlüssel einfügen")).desired_width((ui.available_width() - 190.0).max(120.0)));
+                if ui.add_enabled(!cv.key_input.trim().is_empty(), egui::Button::new(crate::i18n::tr("Speichern"))).clicked() && crate::ai::save_key(ll::CIVITAI_KEY, cv.key_input.trim()).is_ok() {
                     cv.key_input.clear();
                     cv.key = None;
                 }
-                if ui.small_button("Seite öffnen").clicked() {
+                if ui.small_button(crate::i18n::tr("Seite öffnen")).clicked() {
                     let _ = open::that("https://civitai.com/user/account");
                 }
             });
@@ -708,7 +708,7 @@ fn civ_ui(ui: &mut egui::Ui, th: &Theme, cv: &mut Civ, only_fit_flag: &mut bool)
         };
         card(ui, th, |ui| {
             row(ui, th, &m.name, &sub, false, m.usable().then_some(fit), |ui| {
-                if ui.small_button("Seite").on_hover_text("Auf civitai.com ansehen").clicked() {
+                if ui.small_button(crate::i18n::tr("Seite")).on_hover_text(crate::i18n::tr("Auf civitai.com ansehen")).clicked() {
                     let _ = open::that(format!("https://civitai.com/models/{}", m.id));
                 }
                 if !m.usable() {
@@ -716,7 +716,7 @@ fn civ_ui(ui: &mut egui::Ui, th: &Theme, cv: &mut Civ, only_fit_flag: &mut bool)
                 }
                 let dest = ll::civitai_dest(m);
                 if dest.is_file() {
-                    ui.label(egui::RichText::new("✓ geladen").color(th.accent));
+                    ui.label(egui::RichText::new(crate::i18n::tr("✓ geladen")).color(th.accent));
                 } else if let Some((f, t)) = ll::queued(&dest) {
                     progress(ui, th, f, &t);
                 } else if let Some(k) = &key {
@@ -724,7 +724,7 @@ fn civ_ui(ui: &mut egui::Ui, th: &Theme, cv: &mut Civ, only_fit_flag: &mut bool)
                         ll::install_civitai(m, k);
                     }
                 } else {
-                    ui.add_enabled(false, egui::Button::new(format!("Laden ({})", gb(m.mb)))).on_disabled_hover_text("Erst oben den Civitai-Schlüssel eintragen");
+                    ui.add_enabled(false, egui::Button::new(format!("Laden ({})", gb(m.mb)))).on_disabled_hover_text(crate::i18n::tr("Erst oben den Civitai-Schlüssel eintragen"));
                 }
             });
         });
@@ -840,12 +840,12 @@ impl ImageGen {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
             }
         }
-        egui::Window::new("Bild erzeugen (lokal)").open(&mut open).default_size(vec2(760.0, 560.0)).resizable(true).collapsible(false).show(ctx, |ui| {
+        egui::Window::new(crate::i18n::tr("Bild erzeugen (lokal)")).open(&mut open).default_size(vec2(760.0, 560.0)).resizable(true).collapsible(false).show(ctx, |ui| {
             // Auswahl: Katalogmodelle und eigene Dateien (Name, Wahl, Hinweis)
             let mut installed: Vec<(String, ImgChoice, String)> = ll::IMAGE.iter().filter(|m| ll::image_installed(m)).map(|m| (m.name.to_string(), ImgChoice::Catalog(m.id), m.desc.to_string())).collect();
             installed.extend(ll::installed_image_files().into_iter().map(|(stem, p, _)| (stem, ImgChoice::File(p), "Eigenes Modell".to_string())));
             if installed.is_empty() {
-                ui.label("Noch kein Bildmodell installiert.");
+                ui.label(crate::i18n::tr("Noch kein Bildmodell installiert."));
                 let m = &ll::IMAGE[0];
                 let miss = ll::image_missing(m);
                 if let Some((f, t)) = miss.iter().find_map(|x| ll::queued(&x.1)) {
@@ -854,12 +854,12 @@ impl ImageGen {
                 } else if ui.add(egui::Button::new(egui::RichText::new(format!("{} laden ({})", m.name, gb(m.files_mb() as u64))).strong())).on_hover_text(m.desc).clicked() {
                     ll::install_image(m);
                 }
-                ui.label(egui::RichText::new("Weitere Modelle (FLUX, SDXL, DreamShaper …): Einstellungen → Lokale Modelle → Bildmodelle").size(11.5).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Weitere Modelle (FLUX, SDXL, DreamShaper …): Einstellungen → Lokale Modelle → Bildmodelle")).size(11.5).color(th.sub));
                 return;
             }
             let busy = self.job.is_some();
             ui.horizontal(|ui| {
-                ui.label("Modell");
+                ui.label(crate::i18n::tr("Modell"));
                 let cur = installed.iter().find(|x| x.1 == self.model).map_or("", |x| x.0.as_str()).to_string();
                 egui::ComboBox::from_id_salt("imggen_model").selected_text(cur).width(220.0).show_ui(ui, |ui| {
                     for (name, choice, tip) in &installed {
@@ -870,9 +870,9 @@ impl ImageGen {
                 });
                 ui.label(egui::RichText::new(format!("Speichert in {}", self.dir.display())).size(11.5).color(th.sub));
             });
-            ui.add(egui::TextEdit::multiline(&mut self.prompt).desired_rows(3).desired_width(f32::INFINITY).hint_text("Beschreibung (Englisch klappt meist am besten), z. B. „a cozy cabin in snowy mountains at dusk, warm light, photo“"));
+            ui.add(egui::TextEdit::multiline(&mut self.prompt).desired_rows(3).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Beschreibung (Englisch klappt meist am besten), z. B. „a cozy cabin in snowy mountains at dusk, warm light, photo“")));
             if self.settings().3 {
-                ui.add(egui::TextEdit::singleline(&mut self.negative).desired_width(f32::INFINITY).hint_text("Nicht im Bild (optional)"));
+                ui.add(egui::TextEdit::singleline(&mut self.negative).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Nicht im Bild (optional)")));
             }
             ui.horizontal_wrapped(|ui| {
                 let base = self.settings().0;
@@ -887,14 +887,14 @@ impl ImageGen {
                 ui.add(egui::DragValue::new(&mut self.steps).range(1..=50).prefix("Schritte "));
                 ui.add(egui::DragValue::new(&mut self.cfg).range(1.0..=12.0).speed(0.1).prefix("CFG "));
                 ui.add(egui::DragValue::new(&mut self.count).range(1..=8).prefix("Anzahl "));
-                ui.checkbox(&mut self.random_seed, "Zufällig");
+                ui.checkbox(&mut self.random_seed, crate::i18n::tr("Zufällig"));
                 if !self.random_seed {
                     ui.add(egui::DragValue::new(&mut self.seed).prefix("Seed "));
                 }
             });
             ui.horizontal(|ui| {
                 let can = !busy && !self.prompt.trim().is_empty();
-                let go = ui.add_enabled(can, egui::Button::new(egui::RichText::new("Erzeugen").strong()).min_size(vec2(110.0, 30.0))).clicked()
+                let go = ui.add_enabled(can, egui::Button::new(egui::RichText::new(crate::i18n::tr("Erzeugen")).strong()).min_size(vec2(110.0, 30.0))).clicked()
                     || (can && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)));
                 if go {
                     self.start(ui.ctx());
@@ -902,7 +902,7 @@ impl ImageGen {
                 if let Some((p, _)) = &self.job {
                     let (f, t) = p.get();
                     progress(ui, th, f, if t.is_empty() { "Startet …" } else { &t });
-                    if ui.button("Abbrechen").clicked() {
+                    if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                         p.cancel();
                     }
                 } else if let Some((err, m)) = &self.msg {

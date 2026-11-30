@@ -1,8 +1,8 @@
 [
   {
     "id": "pruefsumme",
-    "name": "Prüfsumme (SHA-256)",
-    "description": "Zeigt die SHA-256-Prüfsumme der markierten Dateien – zum Vergleichen mit Download-Seiten.",
+    "name": "Checksum (SHA-256)",
+    "description": "Shows the SHA-256 checksum of the selected files – to compare with download pages.",
     "version": "1.0",
     "author": "Foldex",
     "files": [
@@ -15,8 +15,8 @@
   },
   {
     "id": "kopie-mit-datum",
-    "name": "Kopie mit Datum",
-    "description": "Legt neben jeder markierten Datei eine Kopie mit dem heutigen Datum im Namen an (bericht_2026-11-27.pdf).",
+    "name": "Copy with date",
+    "description": "Puts a copy with today's date in the name next to each selected file (report_2026-11-29.pdf).",
     "version": "1.0",
     "author": "Foldex",
     "files": [
@@ -29,8 +29,8 @@
   },
   {
     "id": "ordner-statistik",
-    "name": "Ordner-Statistik",
-    "description": "Welche Dateiarten im aktuellen Ordner (mit Unterordnern) wie oft vorkommen und wie groß alles zusammen ist.",
+    "name": "Folder statistics",
+    "description": "Which file types occur how often in the current folder (with subfolders) and how big it all is.",
     "version": "1.0",
     "author": "Foldex",
     "files": [
@@ -43,14 +43,84 @@
   },
   {
     "id": "zeilen-zaehlen",
-    "name": "Zeilen zählen",
-    "description": "Zählt die Zeilen in Text- und Code-Dateien – einzeln und zusammen.",
+    "name": "Count lines",
+    "description": "Counts the lines in text and code files – each and in total.",
     "version": "1.0",
     "author": "Foldex",
     "files": [
       "plugin.json",
       "zeilen.ps1",
       "zeilen.sh",
+      "icon.png"
+    ],
+    "platforms": []
+  },
+  {
+    "id": "dateiliste",
+    "name": "File list",
+    "description": "Saves a list of all files in the current folder (with size and date) as file-list.txt.",
+    "version": "1.0",
+    "author": "Foldex",
+    "files": [
+      "plugin.json",
+      "liste.ps1",
+      "liste.sh",
+      "icon.png"
+    ],
+    "platforms": []
+  },
+  {
+    "id": "leere-ordner",
+    "name": "Empty folders",
+    "description": "Finds empty folders in the current folder and all subfolders.",
+    "version": "1.0",
+    "author": "Foldex",
+    "files": [
+      "plugin.json",
+      "leer.ps1",
+      "leer.sh",
+      "icon.png"
+    ],
+    "platforms": []
+  },
+  {
+    "id": "duplikate",
+    "name": "Find duplicates",
+    "description": "Finds files with identical content (SHA-256) in the current folder and its subfolders.",
+    "version": "1.0",
+    "author": "Foldex",
+    "files": [
+      "plugin.json",
+      "dup.ps1",
+      "dup.sh",
+      "icon.png"
+    ],
+    "platforms": []
+  },
+  {
+    "id": "ordner-mit-datum",
+    "name": "Folder with today's date",
+    "description": "Creates a new folder named after today's date (2026-11-29) in the current folder.",
+    "version": "1.0",
+    "author": "Foldex",
+    "files": [
+      "plugin.json",
+      "datum.ps1",
+      "datum.sh",
+      "icon.png"
+    ],
+    "platforms": []
+  },
+  {
+    "id": "kleinbuchstaben",
+    "name": "Lowercase names",
+    "description": "Renames the selected files and folders to lowercase (Photo.JPG → photo.jpg).",
+    "version": "1.0",
+    "author": "Foldex",
+    "files": [
+      "plugin.json",
+      "klein.ps1",
+      "klein.sh",
       "icon.png"
     ],
     "platforms": []

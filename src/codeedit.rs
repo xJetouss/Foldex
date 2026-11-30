@@ -436,7 +436,7 @@ impl CodeEdit {
                                 clicked = Some(k);
                             }
                         }
-                        ui.label(egui::RichText::new("↑↓ wählen · Tab/Enter übernehmen · Esc schließen").size(10.5).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("↑↓ wählen · Tab/Enter übernehmen · Esc schließen")).size(10.5).color(th.sub));
                     });
                 });
             if let Some(k) = clicked {

@@ -423,3 +423,26 @@ pub fn show_in_files(dir: &std::path::Path) -> Result<(), String> {
         Ok(())
     })
 }
+
+/// Bild als Hintergrundbild festlegen (Start- und Sperrbildschirm), über den WallpaperManager.
+pub fn set_wallpaper(path: &std::path::Path) -> Result<(), String> {
+    with_env(|env, activity| {
+        let wm = env.call_static_method("android/app/WallpaperManager", "getInstance", "(Landroid/content/Context;)Landroid/app/WallpaperManager;", &[JValue::Object(activity)])?.l()?;
+        let p = env.new_string(path.to_string_lossy())?;
+        let input = env.new_object("java/io/FileInputStream", "(Ljava/lang/String;)V", &[JValue::Object(&p)])?;
+        env.call_method(&wm, "setStream", "(Ljava/io/InputStream;)V", &[JValue::Object(&input)])?;
+        env.call_method(&input, "close", "()V", &[])?;
+        Ok(())
+    })
+}
+
+/// Hat sich der Dunkelmodus des Systems geändert? Prüft höchstens alle 2 s (JNI-Aufruf).
+pub fn night_mode_changed(current_dark: bool) -> Option<bool> {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().ok()?;
+    if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
+        return None;
+    }
+    *last = Some(std::time::Instant::now());
+    night_mode().filter(|n| *n != current_dark)
+}

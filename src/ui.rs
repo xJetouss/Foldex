@@ -427,6 +427,7 @@ pub fn theme(ui: &Ui) -> Theme {
 /// Einzeiliger Text, vertikal zentriert; mit right rechtsbündig an x; zu lange Texte enden mit „…“.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_text(ui: &Ui, x: f32, cy: f32, text: &str, size: f32, color: Color32, width: f32, right: bool) {
+    let text = crate::i18n::tr(text);
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(8.0));
     let g = ui.fonts(|f| f.layout_job(job));
@@ -436,6 +437,7 @@ pub fn paint_text(ui: &Ui, x: f32, cy: f32, text: &str, size: f32, color: Color3
 
 /// Quadratischer Symbolknopf (Navigation, Tab-Leiste).
 pub fn tool_btn(ui: &mut Ui, th: &Theme, ic: Ic, tip: &str, enabled: bool, active: bool) -> Response {
+    let tip = crate::i18n::tr(tip);
     let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 32.0), if enabled { Sense::click() } else { Sense::hover() });
     paint_tool(ui, th, rect, &resp, ic, enabled, active);
     if tip.is_empty() {
@@ -462,10 +464,11 @@ pub fn close_btn(ui: &mut Ui, th: &Theme) -> Response {
     let st = egui::Stroke::new(1.6, if hov { th.text } else { th.sub });
     ui.painter().line_segment([c + egui::vec2(-k, -k), c + egui::vec2(k, k)], st);
     ui.painter().line_segment([c + egui::vec2(-k, k), c + egui::vec2(k, -k)], st);
-    resp.on_hover_text("Schließen (Esc)").on_hover_cursor(egui::CursorIcon::PointingHand)
+    resp.on_hover_text(crate::i18n::tr("Schließen (Esc)")).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn tool_btn_at(ui: &mut Ui, th: &Theme, rect: Rect, id: egui::Id, ic: Ic, tip: &str, active: bool) -> Response {
+    let tip = crate::i18n::tr(tip);
     let resp = ui.interact(rect.expand(TOUCH), id, Sense::click());
     paint_tool(ui, th, rect, &resp, ic, true, active);
     resp.on_hover_text(tip)
@@ -484,6 +487,7 @@ fn paint_tool(ui: &Ui, th: &Theme, rect: Rect, resp: &Response, ic: Ic, enabled:
 
 /// Befehlsknopf mit optionalem Symbol, Beschriftung und Aufklapp-Pfeil.
 pub fn cmd_btn(ui: &mut Ui, th: &Theme, ic: Option<Ic>, label: &str, enabled: bool, chevron: bool) -> Response {
+    let label = crate::i18n::tr(label);
     let font = FontId::proportional(14.0);
     let tw = if label.is_empty() { 0.0 } else { ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), th.text)).size().x };
     let mut w = 20.0 + tw;
@@ -532,6 +536,7 @@ pub fn sep_v(ui: &mut Ui, th: &Theme) {
 
 /// Menüeintrag: Symbol bzw. Häkchen links, Text, Tastenkürzel rechts. Schließt das Menü beim Klick.
 pub fn menu_entry(ui: &mut Ui, ic: Option<Ic>, label: &str, shortcut: &str, enabled: bool, checked: bool) -> bool {
+    let label = crate::i18n::tr(label);
     let th = theme(ui);
     // Handy: keine Tastenkürzel, höhere Zeilen zum Tippen
     let phone = cfg!(target_os = "android");
@@ -602,6 +607,7 @@ pub fn menu_sep(ui: &mut Ui) {
 }
 
 pub fn menu_label(ui: &mut Ui, text: &str) {
+    let text = crate::i18n::tr(text);
     let th = theme(ui);
     let w = ui.available_width().max(250.0);
     let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());

@@ -91,7 +91,7 @@ impl Mic {
                 let t = ui.input(|i| i.time) as f32;
                 let a = t * 6.0;
                 p.add(egui::Shape::line((0..=12).map(|k| { let w = a + k as f32 * 0.35; r.center() + vec2(w.cos(), w.sin()) * 9.0 }).collect(), Stroke::new(2.0, th.accent)));
-                resp.clone().on_hover_text("Wird in Text umgewandelt …");
+                resp.clone().on_hover_text(crate::i18n::tr("Wird in Text umgewandelt …"));
                 ctx.request_repaint_after(Duration::from_millis(40));
             }
             _ => {
@@ -128,9 +128,9 @@ impl Mic {
     fn setup_window(&mut self, ctx: &egui::Context, th: &Theme) {
         let mut open = true;
         let mut start = false;
-        egui::Window::new("Spracheingabe").open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        egui::Window::new(crate::i18n::tr("Spracheingabe")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
             ui.set_max_width(400.0);
-            ui.label("Gesprochenes wird lokal mit Whisper in Text umgewandelt – kein Ton verlässt den PC. Modell wählen oder laden:");
+            ui.label(crate::i18n::tr("Gesprochenes wird lokal mit Whisper in Text umgewandelt – kein Ton verlässt den PC. Modell wählen oder laden:"));
             ui.add_space(6.0);
             model_rows(ui, th);
             if !ll::downloads().is_empty() {
@@ -138,7 +138,7 @@ impl Mic {
             }
             if ll::stt_ready().is_some() {
                 ui.add_space(6.0);
-                if ui.add(egui::Button::new(egui::RichText::new("Aufnahme starten").strong())).clicked() {
+                if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Aufnahme starten")).strong())).clicked() {
                     start = true;
                 }
             }
@@ -156,11 +156,11 @@ pub fn model_rows(ui: &mut egui::Ui, th: &Theme) {
     let (names, auto) = mics();
     let chosen = chosen_mic();
     ui.horizontal(|ui| {
-        ui.label("Mikrofon");
+        ui.label(crate::i18n::tr("Mikrofon"));
         let auto_label = format!("Automatisch ({})", auto.as_deref().unwrap_or("keins gefunden"));
         let shown = chosen.clone().unwrap_or_else(|| auto_label.clone());
         egui::ComboBox::from_id_salt("stt_mic").selected_text(shown).width((ui.available_width() - 8.0).max(160.0)).show_ui(ui, |ui| {
-            if ui.selectable_label(chosen.is_none(), &auto_label).on_hover_text("Windows-Standard; virtuelle Geräte wie Voicemod werden übersprungen").clicked() {
+            if ui.selectable_label(chosen.is_none(), &auto_label).on_hover_text(crate::i18n::tr("Windows-Standard; virtuelle Geräte wie Voicemod werden übersprungen")).clicked() {
                 set_mic(None);
             }
             for n in &names {
@@ -184,12 +184,12 @@ pub fn model_rows(ui: &mut egui::Ui, th: &Theme) {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if dest.is_file() {
-                    if ui.small_button("Löschen").clicked() {
+                    if ui.small_button(crate::i18n::tr("Löschen")).clicked() {
                         let _ = ll::delete_stt(m);
                     }
                     if active {
-                        ui.label(egui::RichText::new("✓ wird benutzt").color(th.accent));
-                    } else if ui.button("Verwenden").clicked() {
+                        ui.label(egui::RichText::new(crate::i18n::tr("✓ wird benutzt")).color(th.accent));
+                    } else if ui.button(crate::i18n::tr("Verwenden")).clicked() {
                         ll::set_stt_active(m);
                     }
                 } else if let Some((f, _)) = ll::queued(&dest) {
@@ -198,7 +198,7 @@ pub fn model_rows(ui: &mut egui::Ui, th: &Theme) {
                     } else {
                         ui.spinner();
                     }
-                } else if ui.button("Laden").clicked() {
+                } else if ui.button(crate::i18n::tr("Laden")).clicked() {
                     // nach dem Laden gleich dieses benutzen
                     ll::set_stt_active(m);
                     ll::install_stt(m);

@@ -1,0 +1,30 @@
+{
+  "name": "Find duplicates",
+  "id": "duplikate",
+  "version": "1.0",
+  "author": "Foldex",
+  "description": "Finds files with identical content (SHA-256) in the current folder and its subfolders.",
+  "api": 1,
+  "commands": [
+    {
+      "id": "duplikate",
+      "title": "Find duplicates",
+      "description": "Groups of files with the same content",
+      "when": [
+        "background",
+        "folder"
+      ],
+      "multiple": false,
+      "run": "dup.ps1",
+      "args": [
+        "{dir}",
+        "{file}"
+      ],
+      "unix": {
+        "run": "dup.sh"
+      },
+      "output": "window",
+      "icon": "copy"
+    }
+  ]
+}

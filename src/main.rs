@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod extract;
+mod i18n;
+mod desktop;
 mod fsx;
 mod startpage;
 mod shortcut;
@@ -629,6 +631,10 @@ enum Act {
     Share(Vec<PathBuf>),
     /// Teilen-Menü von Windows bzw. Android
     ShareSystem(Vec<PathBuf>),
+    /// Datei/Ordner im Datei-Explorer des Systems zeigen
+    RevealNative(PathBuf),
+    /// Bild als Hintergrundbild festlegen
+    SetWallpaper(PathBuf),
     /// Datei in ein anderes Format umwandeln (neue Datei neben dem Original)
     Convert(PathBuf, String),
     /// mehrere Dateien in dasselbe Zielformat
@@ -1613,6 +1619,7 @@ impl App {
         }
         ctx.style_mut(|s| s.animation_time = if st.animations { 0.12 } else { 0.0 });
         theme_pref(&ctx, st.theme);
+        i18n::set_lang(&st.ui_lang);
         setup_fonts(&ctx, &st.ui_font);
         apply_look(&ctx, &st);
         let themes = themes::Store::load();
@@ -2482,7 +2489,7 @@ impl App {
         let Some(l) = self.locked.clone() else { return };
         let th = self.th;
         let mut decision: Option<Option<bool>> = None; // Some(Some(force)) = schließen, Some(None) = abbrechen
-        egui::Window::new("Datei ist geöffnet")
+        egui::Window::new(crate::i18n::tr("Datei ist geöffnet"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -2498,23 +2505,23 @@ impl App {
                 }
                 ui.add_space(6.0);
                 if l.tried {
-                    ui.label(egui::RichText::new("Das Programm hat sich nicht schließen lassen – vielleicht wartet es auf eine Antwort (z. B. „Speichern?“). Erzwingen beendet es sofort; ungespeicherte Änderungen gehen verloren.").size(12.5).color(th.danger));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Das Programm hat sich nicht schließen lassen – vielleicht wartet es auf eine Antwort (z. B. „Speichern?“). Erzwingen beendet es sofort; ungespeicherte Änderungen gehen verloren.")).size(12.5).color(th.danger));
                 } else {
-                    ui.label("Soll ich das Programm schließen und es nochmal versuchen?");
-                    ui.label(egui::RichText::new("Das Programm wird gebeten, sich zu beenden – wie beim Herunterfahren. Es kann vorher nachfragen, ob gespeichert werden soll.").size(12.0).color(th.sub));
+                    ui.label(crate::i18n::tr("Soll ich das Programm schließen und es nochmal versuchen?"));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Das Programm wird gebeten, sich zu beenden – wie beim Herunterfahren. Es kann vorher nachfragen, ob gespeichert werden soll.")).size(12.0).color(th.sub));
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if !l.tried && ui.button(egui::RichText::new("Programm schließen und erneut versuchen").strong()).clicked() {
+                    if !l.tried && ui.button(egui::RichText::new(crate::i18n::tr("Programm schließen und erneut versuchen")).strong()).clicked() {
                         decision = Some(Some(false));
                     }
-                    if l.tried && ui.button(egui::RichText::new("Programm beenden (erzwingen)").color(th.danger)).clicked() {
+                    if l.tried && ui.button(egui::RichText::new(crate::i18n::tr("Programm beenden (erzwingen)")).color(th.danger)).clicked() {
                         decision = Some(Some(true));
                     }
-                    if l.tried && ui.button("Nochmal freundlich versuchen").clicked() {
+                    if l.tried && ui.button(crate::i18n::tr("Nochmal freundlich versuchen")).clicked() {
                         decision = Some(Some(false));
                     }
-                    if ui.button("Abbrechen").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.button(crate::i18n::tr("Abbrechen")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         decision = Some(None);
                     }
                 });
@@ -2850,7 +2857,7 @@ impl App {
     fn ui_rename_ask(&mut self, ctx: &egui::Context) {
         let Some((from, to, why)) = self.rename_ask.clone() else { return };
         let mut decision = None;
-        egui::Window::new("Dateiendung ändern?")
+        egui::Window::new(crate::i18n::tr("Dateiendung ändern?"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -2863,10 +2870,10 @@ impl App {
                 ui.label(&why);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Trotzdem umbenennen").clicked() {
+                    if ui.button(crate::i18n::tr("Trotzdem umbenennen")).clicked() {
                         decision = Some(true);
                     }
-                    if ui.button(egui::RichText::new("Abbrechen").strong()).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.button(egui::RichText::new(crate::i18n::tr("Abbrechen")).strong()).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         decision = Some(false);
                     }
                 });
@@ -3046,7 +3053,7 @@ impl App {
             };
             if class == egui::ViewportClass::Embedded {
                 // ohne eigene Fenster (Backend kann es nicht): schwebendes Fenster im Explorer
-                egui::Window::new("Bild-in-Bild").default_size(size).show(ctx, |ui| {
+                egui::Window::new(crate::i18n::tr("Bild-in-Bild")).default_size(size).show(ctx, |ui| {
                     ui.set_min_size(vec2(size[0], size[1]));
                     body(ui);
                 });
@@ -3166,6 +3173,18 @@ impl App {
                     #[cfg(not(target_os = "android"))]
                     open_detached(p);
                 }
+            }
+            Act::RevealNative(p) => {
+                if let Err(e) = desktop::reveal(&p) {
+                    self.status = format!("{}: {e}", i18n::tr(desktop::file_manager_label()));
+                }
+            }
+            Act::SetWallpaper(p) => {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.status = match desktop::set_wallpaper(&p) {
+                    Ok(()) => format!("{} – {name}", i18n::pick("Hintergrundbild festgelegt", "Wallpaper set")),
+                    Err(e) => format!("{}: {e}", i18n::pick("Hintergrundbild", "Wallpaper")),
+                };
             }
             Act::ShareSystem(paths) => {
                 if let Err(e) = share::system_share(self.hwnd, &paths) {
@@ -4135,7 +4154,7 @@ fn update_ui(ui: &mut egui::Ui, th: Theme, up: &update::Updater, quit: &Arc<Atom
     match up.state() {
         update::State::Available(v) => {
             let txt = if compact { format!("Foldex {v} verfügbar – aktualisieren") } else { format!("Jetzt auf {v} aktualisieren") };
-            if ui.add(egui::Button::new(egui::RichText::new(txt).size(12.5).color(th.accent))).on_hover_text("Lädt den neuesten Installer von GitHub, installiert ihn und startet Foldex neu").clicked() {
+            if ui.add(egui::Button::new(egui::RichText::new(txt).size(12.5).color(th.accent))).on_hover_text(crate::i18n::tr("Lädt den neuesten Installer von GitHub, installiert ihn und startet Foldex neu")).clicked() {
                 install(ui);
             }
             if !compact {
@@ -4159,16 +4178,16 @@ fn update_ui(ui: &mut egui::Ui, th: Theme, up: &update::Updater, quit: &Arc<Atom
                 _ => "Noch nicht nach Updates gesucht.".to_string(),
             };
             ui.label(egui::RichText::new(msg).color(th.sub));
-            if ui.add_enabled(!matches!(s, update::State::Checking), egui::Button::new("Nach Updates suchen")).clicked() {
+            if ui.add_enabled(!matches!(s, update::State::Checking), egui::Button::new(crate::i18n::tr("Nach Updates suchen"))).clicked() {
                 up.check(ui.ctx());
             }
-            if matches!(s, update::State::Failed(_)) && ui.button("Installer trotzdem laden und ausführen").clicked() {
+            if matches!(s, update::State::Failed(_)) && ui.button(crate::i18n::tr("Installer trotzdem laden und ausführen")).clicked() {
                 install(ui);
             }
         }
     }
     if !compact {
-        ui.hyperlink_to("Foldex auf GitHub", update::PAGE_URL);
+        ui.hyperlink_to(crate::i18n::tr("Foldex auf GitHub"), update::PAGE_URL);
     }
 }
 
@@ -4192,6 +4211,7 @@ fn settings_card(ui: &mut egui::Ui, th: Theme, title: &str, add: impl FnOnce(&mu
 
 /// Zeile: links Titel + Beschreibung, rechts das Bedienelement.
 fn setting_row(ui: &mut egui::Ui, th: Theme, title: &str, desc: &str, controls: impl FnOnce(&mut egui::Ui)) {
+    let (title, desc) = (crate::i18n::tr(title), crate::i18n::tr(desc));
     let full = ui.available_width();
     // Handy: Titel und Beschreibung oben, Bedienelemente darunter (sonst wird alles zusammengequetscht)
     if full < 440.0 {
@@ -4242,6 +4262,8 @@ fn toggle_switch(ui: &mut egui::Ui, th: Theme, t: f32, on: &mut bool) -> egui::R
 
 /// Segmentierte Auswahl (wie bei Windows 11): die gewählte Option ist farbig hinterlegt.
 fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, th: Theme, t: f32, cur: &mut T, opts: &[(T, &str)]) {
+    let opts: Vec<(T, &str)> = opts.iter().map(|(v, l)| (*v, i18n::tr(l))).collect();
+    let opts = &opts[..];
     let font = FontId::proportional(13.0);
     let widths: Vec<f32> = opts
         .iter()
@@ -4540,28 +4562,28 @@ fn menu_group(ui: &mut egui::Ui, pn: &Pane, acts: &mut Vec<Act>) {
 
 fn menu_filter(ui: &mut egui::Ui, pn: &Pane, acts: &mut Vec<Act>) {
     let mut f = pn.filter;
-    ui.label(egui::RichText::new("Typ").strong().size(12.0));
+    ui.label(egui::RichText::new(crate::i18n::tr("Typ")).strong().size(12.0));
     for c in Cat::ALL {
         if ui.radio(f.cat == c, c.label()).clicked() {
             f.cat = c;
         }
     }
     ui.separator();
-    ui.label(egui::RichText::new("Änderungsdatum").strong().size(12.0));
+    ui.label(egui::RichText::new(crate::i18n::tr("Änderungsdatum")).strong().size(12.0));
     for d in DateF::ALL {
         if ui.radio(f.date == d, d.label()).clicked() {
             f.date = d;
         }
     }
     ui.separator();
-    ui.label(egui::RichText::new("Größe (Dateien)").strong().size(12.0));
+    ui.label(egui::RichText::new(crate::i18n::tr("Größe (Dateien)")).strong().size(12.0));
     for s in SizeF::ALL {
         if ui.radio(f.size == s, s.label()).clicked() {
             f.size = s;
         }
     }
     ui.separator();
-    if ui.add_enabled(f.active(), egui::Button::new("Filter zurücksetzen")).clicked() {
+    if ui.add_enabled(f.active(), egui::Button::new(crate::i18n::tr("Filter zurücksetzen"))).clicked() {
         f = Filter::default();
     }
     if f != pn.filter {
@@ -6570,7 +6592,7 @@ impl App {
         let font = FontId::proportional(13.5);
         // Schalter: Seitenleiste ein-/ausblenden (Strg+B)
         let sr = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 5.0), vec2(34.0, 30.0));
-        let tip = format!("Seitenleiste ein-/ausblenden ({})", self.keymap.label("win.sidebar"));
+        let tip = format!("Seitenleiste ein-/ausblenden ({})", self.keymap.label(crate::i18n::tr("win.sidebar")));
         let sresp = ui::tool_btn_at(ui, &th, sr, Id::new("sidebtn"), Ic::Sidebar, &tip, self.side_visible);
         if sresp.clicked() {
             acts.push(Act::ToggleSidebar);
@@ -6779,7 +6801,7 @@ impl App {
         }
         // „+“: Klick = neuer Tab; Rechtsklick = Terminal, Git, neues Fenster (auch auf anderem Monitor)
         let pr = Rect::from_min_size(pos2(if overflow { strip.right() + 4.0 } else { x + 2.0 }, rect.top() + 6.0), vec2(32.0, 28.0));
-        let tip = format!("Neuer Tab ({})  ·  Rechtsklick: Terminal, Fenster, Monitor", self.keymap.label("tab.new"));
+        let tip = format!("Neuer Tab ({})  ·  Rechtsklick: Terminal, Fenster, Monitor", self.keymap.label(crate::i18n::tr("tab.new")));
         let presp = ui::tool_btn_at(ui, &th, pr, Id::new("tabplus"), Ic::Plus, &tip, false);
         if presp.clicked() {
             acts.push(Act::TabNew);
@@ -6793,12 +6815,12 @@ impl App {
         presp.context_menu(|ui| new_menu(ui, &cwd, &keys, &shells, &backends, ai, git_here, acts));
         // rechts: Command Palette und Einstellungen
         let gr = Rect::from_min_size(pos2(rect.right() - 42.0, rect.top() + 5.0), vec2(34.0, 30.0));
-        let tip = format!("Einstellungen ({})", self.keymap.label("app.settings"));
+        let tip = format!("Einstellungen ({})", self.keymap.label(crate::i18n::tr("app.settings")));
         if ui::tool_btn_at(ui, &th, gr, Id::new("setbtn"), Ic::Gear, &tip, self.show_settings).clicked() {
             acts.push(Act::ShowSettings);
         }
         let cr = gr.translate(vec2(-36.0, 0.0));
-        let tip = format!("Command Palette ({})", self.keymap.label("app.palette"));
+        let tip = format!("Command Palette ({})", self.keymap.label(crate::i18n::tr("app.palette")));
         if ui::tool_btn_at(ui, &th, cr, Id::new("palbtn"), Ic::Command, &tip, self.palette.is_some()).clicked() {
             acts.push(Act::Cmd("app.palette"));
         }
@@ -6858,13 +6880,13 @@ fn paint_side_icon(p: &egui::Painter, c: Pos2, s: PvSide, col: Color32) {
 /// KI-Einträge für Menüs: Explorer Assistent/Agent (Seitenleiste) und je ein Eintrag pro Agent und eigenem Modell.
 fn ai_menu(ui: &mut egui::Ui, cwd: &Path, keys: &Keymap, backends: &[(String, String)], acts: &mut Vec<Act>) {
     ui::menu_label(ui, "Explorer-KI");
-    if ui::menu_entry(ui, Some(Ic::Spark), "Explorer Assistent", &keys.label("ai.assistant"), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Spark), "Explorer Assistent", &keys.label(crate::i18n::tr("ai.assistant")), true, false) {
         acts.push(Act::EditorAi(false));
     }
-    if ui::menu_entry(ui, Some(Ic::Spark), "Explorer Agent", &keys.label("ai.agent"), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Spark), "Explorer Agent", &keys.label(crate::i18n::tr("ai.agent")), true, false) {
         acts.push(Act::EditorAi(true));
     }
-    if ui::menu_entry(ui, Some(Ic::Spark), "Chat (ohne Explorer)", &keys.label("ai.chat"), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Spark), "Chat (ohne Explorer)", &keys.label(crate::i18n::tr("ai.chat")), true, false) {
         acts.push(Act::EditorChat);
     }
     if ui::menu_entry(ui, Some(Ic::Spark), "Bild erzeugen (lokal)", "", true, false) {
@@ -6883,13 +6905,13 @@ fn ai_menu(ui: &mut egui::Ui, cwd: &Path, keys: &Keymap, backends: &[(String, St
 }
 
 fn new_menu(ui: &mut egui::Ui, cwd: &Path, keys: &Keymap, shells: &[(String, String)], backends: &[(String, String)], ai: bool, git_here: bool, acts: &mut Vec<Act>) {
-    if ui::menu_entry(ui, Some(Ic::Plus), "Neuer Tab", &keys.label("tab.new"), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Plus), "Neuer Tab", &keys.label(crate::i18n::tr("tab.new")), true, false) {
         acts.push(Act::TabNew);
     }
     ui::menu_sep(ui);
     ui::menu_label(ui, "Terminal in diesem Ordner");
     for (i, (name, prog)) in shells.iter().cloned().enumerate() {
-        let hint = if i == 0 { keys.label("term.new") } else { String::new() };
+        let hint = if i == 0 { keys.label(crate::i18n::tr("term.new")) } else { String::new() };
         if ui::menu_entry(ui, Some(Ic::Terminal), &name, &hint, true, false) {
             acts.push(Act::Terminal(Some(prog), cwd.to_path_buf()));
         }
@@ -6899,11 +6921,11 @@ fn new_menu(ui: &mut egui::Ui, cwd: &Path, keys: &Keymap, shells: &[(String, Str
         ai_menu(ui, cwd, keys, backends, acts);
     }
     ui::menu_sep(ui);
-    if ui::menu_entry(ui, Some(Ic::Git), if git_here { "Git-Repository" } else { "Git-Repository erstellen / klonen" }, &keys.label("git.view"), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Git), if git_here { "Git-Repository" } else { "Git-Repository erstellen / klonen" }, &keys.label(crate::i18n::tr("git.view")), true, false) {
         acts.push(Act::GitView(cwd.to_path_buf()));
     }
     ui::menu_sep(ui);
-    if ui::menu_entry(ui, Some(Ic::Window), "Neues Fenster", &keys.label("win.new"), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Window), "Neues Fenster", &keys.label(crate::i18n::tr("win.new")), true, false) {
         acts.push(Act::NewWindow(None));
     }
     let mons = editors::monitors();
@@ -7065,7 +7087,7 @@ impl App {
             [c + vec2(3.6, 3.6), c + vec2(8.0, 8.0)],
             Stroke::new(1.5, th.sub),
         );
-        let hint = format!("»{}« durchsuchen  (inhalt:wort für Dateiinhalte)", pn.title());
+        let hint = if i18n::english() { format!("Search »{}«  (inhalt:word for file contents)", pn.title()) } else { format!("»{}« durchsuchen  (inhalt:wort für Dateiinhalte)", pn.title()) };
         let te = egui::TextEdit::singleline(&mut pn.query)
             .frame(false)
             .hint_text(hint)
@@ -7154,10 +7176,10 @@ impl App {
             ui.painter().rect_filled(bar, 3.0, th.line);
             let fill = Rect::from_min_size(bar.min, vec2(bar.width() * frac.clamp(0.0, 1.0), bar.height()));
             ui.painter().rect_filled(fill, 3.0, if frac > 0.9 { Color32::from_rgb(210, 70, 60) } else { th.accent });
-            ui.painter().text(pos2(bar.left(), bar.bottom() + 5.0), Align2::LEFT_TOP, format!("{} frei von {}", fsops::human(free), fsops::human(total)), FontId::proportional(11.5), th.sub);
+            ui.painter().text(pos2(bar.left(), bar.bottom() + 5.0), Align2::LEFT_TOP, format!("{} {} {}", fsops::human(free), i18n::pick("frei von", "free of"), fsops::human(total)), FontId::proportional(11.5), th.sub);
         }
         if hint {
-            let t = if app_off { "App aus · Rechtsklick: anmelden" } else { "Rechtsklick: Speicher anzeigen" };
+            let t = i18n::tr(if app_off { "App aus · Rechtsklick: anmelden" } else { "Rechtsklick: Speicher anzeigen" });
             text_trunc(ui.painter(), pos2(tx, cy + 15.0), t, FontId::proportional(11.0), th.sub, inner.right() - 8.0 - tx);
         }
         self.zones.push((rect, Dest::Dir(c.path.clone())));
@@ -7231,14 +7253,14 @@ impl App {
         let mut go = false;
         let mut acts = Vec::new();
         let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
-        egui::Window::new("Inhaltssuche").open(&mut open).collapsible(false).resizable(true).default_width(640.0).max_width(720.0).default_height(520.0).show(ctx, |ui| {
+        egui::Window::new(crate::i18n::tr("Inhaltssuche")).open(&mut open).collapsible(false).resizable(true).default_width(640.0).max_width(720.0).default_height(520.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(format!("Sucht in PDFs, Bildern (Texterkennung) und Dokumenten unter „{name}“ – alles lokal.")).size(12.0).color(th.sub));
             ui.horizontal(|ui| {
-                let te = ui.add(egui::TextEdit::singleline(q).hint_text("z. B. finde die Rechnung von Media Markt").desired_width(ui.available_width() - 80.0));
+                let te = ui.add(egui::TextEdit::singleline(q).hint_text(crate::i18n::tr("z. B. finde die Rechnung von Media Markt")).desired_width(ui.available_width() - 80.0));
                 if search.is_none() && !te.has_focus() && q.is_empty() {
                     te.request_focus();
                 }
-                if (te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) || ui.button("Suchen").clicked() {
+                if (te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) || ui.button(crate::i18n::tr("Suchen")).clicked() {
                     go = true;
                 }
             });
@@ -7251,7 +7273,7 @@ impl App {
                         ui.add(egui::ProgressBar::new(n as f32 / t as f32).desired_width(160.0).desired_height(6.0));
                     }
                     ui.label(egui::RichText::new(format!("{n} von {t} Dateien gelesen …")).size(12.0).color(th.sub));
-                    if ui.small_button("Stopp").clicked() {
+                    if ui.small_button(crate::i18n::tr("Stopp")).clicked() {
                         s.cancel.store(true, Relaxed);
                     }
                 } else {
@@ -7262,7 +7284,7 @@ impl App {
             ui.separator();
             let Ok(hits) = s.hits.lock() else { return };
             if hits.is_empty() && done {
-                ui.label("Nichts gefunden. Andere Begriffe versuchen oder einen übergeordneten Ordner öffnen.");
+                ui.label(crate::i18n::tr("Nichts gefunden. Andere Begriffe versuchen oder einen übergeordneten Ordner öffnen."));
             }
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 for h in hits.iter() {
@@ -7285,7 +7307,7 @@ impl App {
                     if r.secondary_clicked() {
                         acts.push(Act::Reveal(h.path.clone()));
                     }
-                    r.on_hover_text("Klick: Schnellansicht · Doppelklick: öffnen · Rechtsklick: im Ordner zeigen");
+                    r.on_hover_text(crate::i18n::tr("Klick: Schnellansicht · Doppelklick: öffnen · Rechtsklick: im Ordner zeigen"));
                     ui.add_space(4.0);
                 }
             });
@@ -7335,27 +7357,27 @@ impl App {
         let th = self.th;
         let mut go = false;
         let mut cancel = ctx.input(|i| i.key_pressed(Key::Escape));
-        egui::Window::new("Foldex deinstallieren?")
+        egui::Window::new(crate::i18n::tr("Foldex deinstallieren?"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.set_width(440.0);
-                ui.label("Foldex wird beendet und entfernt – mit allen Einstellungen, KI-Modellen, Cloud-Anmeldungen, dem Suchindex und den Verknüpfungen.");
+                ui.label(crate::i18n::tr("Foldex wird beendet und entfernt – mit allen Einstellungen, KI-Modellen, Cloud-Anmeldungen, dem Suchindex und den Verknüpfungen."));
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("Das lässt sich nicht rückgängig machen. Deine eigenen Dateien und deine Cloud-Daten bleiben erhalten.").color(th.danger));
+                ui.label(egui::RichText::new(crate::i18n::tr("Das lässt sich nicht rückgängig machen. Deine eigenen Dateien und deine Cloud-Daten bleiben erhalten.")).color(th.danger));
                 ui.add_space(8.0);
                 if uninstall::installed() {
-                    ui.label(egui::RichText::new("Der Programmordner wird ebenfalls gelöscht.").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Der Programmordner wird ebenfalls gelöscht.")).color(th.sub));
                 } else {
                     ui.checkbox(&mut del_exe, format!("Auch die Programmdatei löschen ({})", std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
                 }
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new("Ja, alles entfernen").color(Color32::WHITE).strong()).fill(th.danger).min_size(vec2(0.0, 32.0))).clicked() {
+                    if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Ja, alles entfernen")).color(Color32::WHITE).strong()).fill(th.danger).min_size(vec2(0.0, 32.0))).clicked() {
                         go = true;
                     }
-                    if ui.add(egui::Button::new("Abbrechen").min_size(vec2(0.0, 32.0))).clicked() {
+                    if ui.add(egui::Button::new(crate::i18n::tr("Abbrechen")).min_size(vec2(0.0, 32.0))).clicked() {
                         cancel = true;
                     }
                 });
@@ -7463,7 +7485,7 @@ impl App {
             acts.push(Act::StartOpen);
         }
         let mut off = false;
-        resp.on_hover_text("Startseite").context_menu(|ui| {
+        resp.on_hover_text(crate::i18n::tr("Startseite")).context_menu(|ui| {
             if menu_item(ui, "Öffnen", "", true) {
                 acts.push(Act::StartHere);
             }
@@ -7574,7 +7596,7 @@ impl App {
                                 ui.ctx().request_repaint_after(Duration::from_secs(20));
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if Self::icon_btn(ui, th, Ic::Gear, on_img).on_hover_text("Startseite anpassen").clicked() {
+                                if Self::icon_btn(ui, th, Ic::Gear, on_img).on_hover_text(crate::i18n::tr("Startseite anpassen")).clicked() {
                                     pn.start_settings = true;
                                 }
                                 if big_clock {
@@ -7593,7 +7615,7 @@ impl App {
                             ui.painter().circle_stroke(c, 6.0, Stroke::new(1.6, th.sub));
                             ui.painter().line_segment([c + vec2(4.3, 4.3), c + vec2(9.0, 9.0)], Stroke::new(1.6, th.sub));
                             let te = egui::TextEdit::singleline(&mut self.start_query)
-                                .hint_text("Ganzen PC durchsuchen …")
+                                .hint_text(crate::i18n::tr("Ganzen PC durchsuchen …"))
                                 .frame(false)
                                 .font(FontId::proportional(15.0))
                                 .margin(Margin { left: 40.0, right: 12.0, top: 11.0, bottom: 11.0 });
@@ -7742,7 +7764,7 @@ impl App {
             let tmax = r.right() - 14.0 - tx;
             if list {
                 // Liste: Name links, Zusatz (Speicher bzw. Ort) rechts daneben
-                let extra = space.map(|(f, tot)| format!("{} frei von {}", human(f), human(tot))).or_else(|| t.sub.clone().filter(|_| big > 0));
+                let extra = space.map(|(f, tot)| format!("{} {} {}", human(f), i18n::pick("frei von", "free of"), human(tot))).or_else(|| t.sub.clone().filter(|_| big > 0));
                 let ew = if extra.is_some() { (tmax * 0.45).min(220.0) } else { 0.0 };
                 text_trunc(ui.painter(), pos2(tx, r.center().y), &t.name, FontId::proportional(fs), th.text, tmax - ew - 8.0);
                 if let Some(e) = extra {
@@ -7764,7 +7786,7 @@ impl App {
                     ui.painter().rect_filled(bar, 3.0, th.line);
                     ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2((bar.width() * frac.clamp(0.0, 1.0)).max(6.0), 6.0)), 3.0, if frac > 0.9 { Color32::from_rgb(220, 72, 62) } else { th.accent });
                     if big > 0 {
-                        text_trunc(ui.painter(), pos2(tx, bar.bottom() + 8.0), &format!("{} frei von {}", human(free), human(total)), FontId::proportional(11.0), th.sub, tmax);
+                        text_trunc(ui.painter(), pos2(tx, bar.bottom() + 8.0), &format!("{} {} {}", human(free), i18n::pick("frei von", "free of"), human(total)), FontId::proportional(11.0), th.sub, tmax);
                     }
                 } else if let (Some(sub), true) = (&t.sub, big > 0) {
                     text_trunc(ui.painter(), pos2(tx, ny + if big == 2 { 20.0 } else { 17.0 }), sub, FontId::proportional(11.0), th.sub, tmax);
@@ -7815,7 +7837,7 @@ impl App {
             let ir = Rect::from_center_size(pos2(r.left() + 14.0 + isz / 2.0, r.center().y), vec2(isz * 0.7, isz * 0.7));
             ui::draw(ui.painter(), ir, Ic::Plus, col);
             ui.painter().text(pos2(ir.right() + 14.0, r.center().y), Align2::LEFT_CENTER, "Ordner hinzufügen …", FontId::proportional(13.5), col);
-            if resp.on_hover_text("Beliebigen Ordner auf die Startseite legen").clicked() {
+            if resp.on_hover_text(crate::i18n::tr("Beliebigen Ordner auf die Startseite legen")).clicked() {
                 changed |= self.start_add_link();
             }
         }
@@ -7928,16 +7950,16 @@ impl App {
             egui::Frame::none().inner_margin(Margin { left: 32.0, right: 32.0, top: 26.0, bottom: 40.0 }).show(ui, |ui| {
                 ui.set_max_width(780.0);
                 ui.horizontal(|ui| {
-                    if Self::icon_btn(ui, th, Ic::Back, false).on_hover_text("Zurück zur Startseite").clicked() {
+                    if Self::icon_btn(ui, th, Ic::Back, false).on_hover_text(crate::i18n::tr("Zurück zur Startseite")).clicked() {
                         pn.start_settings = false;
                     }
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("Startseite anpassen").size(24.0).strong());
-                        ui.label(egui::RichText::new("Änderungen gelten sofort").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Startseite anpassen")).size(24.0).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Änderungen gelten sofort")).size(12.0).color(th.sub));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Alles zurücksetzen").min_size(vec2(0.0, 32.0))).clicked() {
+                        if ui.add(egui::Button::new(crate::i18n::tr("Alles zurücksetzen")).min_size(vec2(0.0, 32.0))).clicked() {
                             self.start_cfg = startpage::StartCfg::default();
                             ch = true;
                         }
@@ -7955,7 +7977,7 @@ impl App {
                 Self::card(ui, th, "Kopfbereich", |ui| {
                     Self::row(ui, th, true, "Begrüßung", "„Guten Morgen“, „Guten Tag“ …", |ui| ch |= Self::switch(ui, th, &mut c.greeting));
                     Self::row(ui, th, false, "Dein Name", "Erscheint in der Begrüßung", |ui| {
-                        ch |= ui.add(egui::TextEdit::singleline(&mut c.name).hint_text("z. B. Jesper").desired_width(200.0)).changed();
+                        ch |= ui.add(egui::TextEdit::singleline(&mut c.name).hint_text(crate::i18n::tr("z. B. Jesper")).desired_width(200.0)).changed();
                     });
                     Self::row(ui, th, false, "Datum", "", |ui| ch |= Self::switch(ui, th, &mut c.date));
                     Self::row(ui, th, false, "Uhrzeit", "", |ui| ch |= Self::switch(ui, th, &mut c.clock));
@@ -7973,7 +7995,7 @@ impl App {
                     if c.background == 2 {
                         let name = c.bg_image.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Kein Bild gewählt".into());
                         Self::row(ui, th, false, "Bild", &name, |ui| {
-                            if ui.add(egui::Button::new("Bild wählen …").min_size(vec2(0.0, 30.0))).clicked() {
+                            if ui.add(egui::Button::new(crate::i18n::tr("Bild wählen …")).min_size(vec2(0.0, 30.0))).clicked() {
                                 pick_bg = true;
                             }
                         });
@@ -8015,7 +8037,7 @@ impl App {
                     for (i, l) in c.links.iter_mut().enumerate() {
                         let path = l.path.display().to_string();
                         Self::row(ui, th, i == 0, "", &path, |ui| {
-                            if ui.button("Entfernen").clicked() {
+                            if ui.button(crate::i18n::tr("Entfernen")).clicked() {
                                 remove = Some(i);
                             }
                             ch |= ui.add(egui::TextEdit::singleline(&mut l.label).desired_width(220.0)).changed();
@@ -8027,10 +8049,10 @@ impl App {
                     }
                     if c.links.is_empty() {
                         ui.add_space(10.0);
-                        ui.label(egui::RichText::new("Noch keine eigenen Links – beliebige Ordner lassen sich als Kachel ablegen.").color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Noch keine eigenen Links – beliebige Ordner lassen sich als Kachel ablegen.")).color(th.sub));
                     }
                     ui.add_space(8.0);
-                    if ui.add(egui::Button::new("+  Ordner hinzufügen …").min_size(vec2(0.0, 30.0))).clicked() {
+                    if ui.add(egui::Button::new(crate::i18n::tr("+  Ordner hinzufügen …")).min_size(vec2(0.0, 30.0))).clicked() {
                         add_link = true;
                     }
                     ui.add_space(8.0);
@@ -8042,7 +8064,7 @@ impl App {
                         for (i, p) in c.hidden.iter().enumerate() {
                             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
                             Self::row(ui, th, i == 0, &name, &p.display().to_string(), |ui| {
-                                if ui.button("Einblenden").clicked() {
+                                if ui.button(crate::i18n::tr("Einblenden")).clicked() {
                                     show = Some(i);
                                 }
                             });
@@ -8052,7 +8074,7 @@ impl App {
                             ch = true;
                         }
                         ui.add_space(8.0);
-                        if ui.button("Alle einblenden").clicked() {
+                        if ui.button(crate::i18n::tr("Alle einblenden")).clicked() {
                             c.hidden.clear();
                             ch = true;
                         }
@@ -8148,7 +8170,7 @@ impl App {
                 cloud::logo(ui.painter(), ir, "gdrive");
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new("Papierkorb").size(24.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Papierkorb")).size(24.0).strong());
                     let sub = match &v.items {
                         Some(Ok(x)) => format!("{} · {} Element(e)", v.name, x.len()),
                         _ => v.name.clone(),
@@ -8156,13 +8178,13 @@ impl App {
                     ui.label(egui::RichText::new(sub).size(12.5).color(th.sub));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_enabled(!items.is_empty() && !v.busy, egui::Button::new(egui::RichText::new("Papierkorb leeren").color(th.danger)).min_size(vec2(0.0, 32.0))).clicked() {
+                    if ui.add_enabled(!items.is_empty() && !v.busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Papierkorb leeren")).color(th.danger)).min_size(vec2(0.0, 32.0))).clicked() {
                         v.confirm = 2;
                     }
-                    if ui.add(egui::Button::new("Im Browser").min_size(vec2(0.0, 32.0))).on_hover_text("drive.google.com öffnen").clicked() {
+                    if ui.add(egui::Button::new(crate::i18n::tr("Im Browser")).min_size(vec2(0.0, 32.0))).on_hover_text(crate::i18n::tr("drive.google.com öffnen")).clicked() {
                         let _ = open::that_detached("https://drive.google.com/drive/trash");
                     }
-                    if ui.add_enabled(!v.busy, egui::Button::new("Aktualisieren").min_size(vec2(0.0, 32.0))).clicked() {
+                    if ui.add_enabled(!v.busy, egui::Button::new(crate::i18n::tr("Aktualisieren")).min_size(vec2(0.0, 32.0))).clicked() {
                         reload = true;
                     }
                     if v.busy {
@@ -8191,10 +8213,10 @@ impl App {
                     let t = if v.confirm == 1 { format!("{n} Element(e) endgültig löschen?") } else { "Den ganzen Papierkorb leeren?".into() };
                     ui.label(egui::RichText::new(format!("{t} Das lässt sich nicht rückgängig machen.")).color(th.danger));
                     ui.horizontal(|ui| {
-                        if ui.button(egui::RichText::new("Ja, endgültig löschen").color(th.danger)).clicked() {
+                        if ui.button(egui::RichText::new(crate::i18n::tr("Ja, endgültig löschen")).color(th.danger)).clicked() {
                             run = Some(v.confirm);
                         }
-                        if ui.button("Abbrechen").clicked() {
+                        if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                             v.confirm = 0;
                         }
                     });
@@ -8207,7 +8229,7 @@ impl App {
                 ui.add_space(30.0);
                 ui.vertical_centered(|ui| {
                     ui.spinner();
-                    ui.label(egui::RichText::new("Lade Papierkorb …").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Lade Papierkorb …")).color(th.sub));
                 });
             }
             Some(Err(e)) => {
@@ -8219,8 +8241,8 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
                     ui::draw(ui.painter(), r, Ic::Trash, th.sub);
                     ui.add_space(10.0);
-                    ui.label(egui::RichText::new("Der Papierkorb ist leer").size(16.0));
-                    ui.label(egui::RichText::new("Gelöschte Dateien von Google Drive erscheinen hier.").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Der Papierkorb ist leer")).size(16.0));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Gelöschte Dateien von Google Drive erscheinen hier.")).color(th.sub));
                 });
             }
             Some(Ok(_)) => {
@@ -8296,8 +8318,8 @@ impl App {
         }
         let ir = Rect::from_min_size(pos2(inner.left() + 13.0, rect.center().y - 8.0), vec2(16.0, 16.0));
         ui::draw(ui.painter(), ir, Ic::Plus, th.sub);
-        ui.painter().text(pos2(ir.right() + 11.0, rect.center().y), Align2::LEFT_CENTER, "Cloud hinzufügen", FontId::proportional(14.0), th.sub);
-        if resp.on_hover_text("Google Drive, iCloud, Dropbox, MEGA, Proton Drive …").clicked() {
+        ui.painter().text(pos2(ir.right() + 11.0, rect.center().y), Align2::LEFT_CENTER, i18n::tr("Cloud hinzufügen"), FontId::proportional(14.0), th.sub);
+        if resp.on_hover_text(crate::i18n::tr("Google Drive, iCloud, Dropbox, MEGA, Proton Drive …")).clicked() {
             acts.push(Act::CloudSetup);
         }
     }
@@ -8312,8 +8334,8 @@ impl App {
         let places = cloud::places();
         let login = cloudlogin::login_step();
         let busy = cloudlogin::login_busy();
-        egui::Window::new("Cloud-Speicher").open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
-            ui.label(egui::RichText::new("„Anmelden“ genügt – kein Programm des Anbieters nötig: Foldex bindet den Speicher als Laufwerk ein (beim ersten Mal werden rclone, 25 MB, und der Windows-Treiber WinFsp, 2 MB, geladen). Wer das Programm des Anbieters schon nutzt, findet dessen Ordner hier ebenfalls.").size(12.0).color(th.sub));
+        egui::Window::new(crate::i18n::tr("Cloud-Speicher")).open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
+            ui.label(egui::RichText::new(crate::i18n::tr("„Anmelden“ genügt – kein Programm des Anbieters nötig: Foldex bindet den Speicher als Laufwerk ein (beim ersten Mal werden rclone, 25 MB, und der Windows-Treiber WinFsp, 2 MB, geladen). Wer das Programm des Anbieters schon nutzt, findet dessen Ordner hier ebenfalls.")).size(12.0).color(th.sub));
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 180.0).max(240.0)).auto_shrink([false, true]).show(ui, |ui| {
                 for pr in cloud::PROVIDERS {
@@ -8327,25 +8349,25 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if let Some(a) = off.first().filter(|_| mine.is_empty()) {
-                                    if ui.button(egui::RichText::new("Verbinden").strong()).on_hover_text(format!("Wieder als Laufwerk {}: einbinden", a.letter)).clicked() {
+                                    if ui.button(egui::RichText::new(crate::i18n::tr("Verbinden")).strong()).on_hover_text(format!("Wieder als Laufwerk {}: einbinden", a.letter)).clicked() {
                                         acts.push(Act::CloudConnect(a.remote.clone(), true));
                                     }
-                                    if ui.small_button("Entfernen").on_hover_text("Abmelden und aus Foldex entfernen").clicked() {
+                                    if ui.small_button(crate::i18n::tr("Entfernen")).on_hover_text(crate::i18n::tr("Abmelden und aus Foldex entfernen")).clicked() {
                                         acts.push(Act::CloudLogout(a.remote.clone()));
                                     }
                                 } else if let Some(p) = mine.first() {
-                                    if ui.button("Öffnen").clicked() {
+                                    if ui.button(crate::i18n::tr("Öffnen")).clicked() {
                                         acts.push(Act::Go(p.path.clone()));
                                     }
                                     if let Some(r) = &p.remote {
-                                        if ui.small_button("Entfernen").on_hover_text("Abmelden und Laufwerk entfernen").clicked() {
+                                        if ui.small_button(crate::i18n::tr("Entfernen")).on_hover_text(crate::i18n::tr("Abmelden und Laufwerk entfernen")).clicked() {
                                             acts.push(Act::CloudLogout(r.clone()));
                                         }
-                                        if ui.small_button("Trennen").on_hover_text("Laufwerk trennen – angemeldet bleiben, später wieder verbinden").clicked() {
+                                        if ui.small_button(crate::i18n::tr("Trennen")).on_hover_text(crate::i18n::tr("Laufwerk trennen – angemeldet bleiben, später wieder verbinden")).clicked() {
                                             acts.push(Act::CloudConnect(r.clone(), false));
                                         }
                                     }
-                                    if auth.is_some() && !busy && ui.small_button("+ Konto").on_hover_text("Weiteres Konto dieses Anbieters anmelden").clicked() {
+                                    if auth.is_some() && !busy && ui.small_button(crate::i18n::tr("+ Konto")).on_hover_text(crate::i18n::tr("Weiteres Konto dieses Anbieters anmelden")).clicked() {
                                         match &auth {
                                             Some(cloudlogin::Auth::Form(f)) => self.cloud_form = Some((pr.key, vec![String::new(); f.len()])),
                                             _ => cloudlogin::start_login(pr.key, Vec::new(), ctx),
@@ -8353,7 +8375,7 @@ impl App {
                                     }
                                 } else {
                                     if auth.is_some() {
-                                        let b = ui.add_enabled(!busy, egui::Button::new(egui::RichText::new("Anmelden").strong()));
+                                        let b = ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Anmelden")).strong()));
                                         let hover = match &auth {
                                             Some(cloudlogin::Auth::Browser(..)) => format!("Anmeldeseite von {} im Browser öffnen", pr.name),
                                             _ => "Mit Benutzer und Passwort anmelden".to_string(),
@@ -8381,7 +8403,7 @@ impl App {
                                             if !mine.is_empty() {
                                                 ui.label(egui::RichText::new(if mine.iter().any(|p| p.remote.is_some()) { "angemeldet" } else { "eingerichtet" }).size(11.5).color(th.accent));
                                             } else if !off.is_empty() {
-                                                ui.label(egui::RichText::new("getrennt").size(11.5).color(th.sub));
+                                                ui.label(egui::RichText::new(crate::i18n::tr("getrennt")).size(11.5).color(th.sub));
                                             }
                                         });
                                         let sub = if let Some(a) = off.first().filter(|_| mine.is_empty()) {
@@ -8419,10 +8441,10 @@ impl App {
                                     ui.label(egui::RichText::new(hint).size(11.5).color(th.sub));
                                 }
                                 ui.horizontal(|ui| {
-                                    if ui.add_enabled(!busy, egui::Button::new(egui::RichText::new("Anmelden").strong())).clicked() {
+                                    if ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Anmelden")).strong())).clicked() {
                                         go = true;
                                     }
-                                    if ui.button("Abbrechen").clicked() {
+                                    if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                                         self.cloud_form = None;
                                     }
                                 });
@@ -8442,7 +8464,7 @@ impl App {
                                         ui.spinner();
                                         ui.label(egui::RichText::new(t).size(12.0));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if ui.small_button("Abbrechen").clicked() {
+                                            if ui.small_button(crate::i18n::tr("Abbrechen")).clicked() {
                                                 cloudlogin::cancel_login();
                                             }
                                         });
@@ -8458,7 +8480,7 @@ impl App {
                                                 picked = Some(v.clone());
                                             }
                                         }
-                                        if ui.small_button("Abbrechen").clicked() {
+                                        if ui.small_button(crate::i18n::tr("Abbrechen")).clicked() {
                                             cloudlogin::cancel_login();
                                         }
                                     } else {
@@ -8470,10 +8492,10 @@ impl App {
                                         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                                             go = true;
                                         }
-                                        if ui.button(egui::RichText::new("Weiter").strong()).clicked() {
+                                        if ui.button(egui::RichText::new(crate::i18n::tr("Weiter")).strong()).clicked() {
                                             go = true;
                                         }
-                                        if ui.button("Abbrechen").clicked() {
+                                        if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                                             cloudlogin::cancel_login();
                                         }
                                     });
@@ -8494,7 +8516,7 @@ impl App {
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(t.as_str()).size(12.0).color(th.accent));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if ui.small_button("OK").clicked() {
+                                            if ui.small_button(crate::i18n::tr("OK")).clicked() {
                                                 cloudlogin::dismiss();
                                             }
                                         });
@@ -8503,7 +8525,7 @@ impl App {
                                 cloudlogin::Step::Failed(t) => {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label(egui::RichText::new(t).size(12.0).color(Color32::from_rgb(0xE5, 0x53, 0x4B)));
-                                        if ui.small_button("OK").clicked() {
+                                        if ui.small_button(crate::i18n::tr("OK")).clicked() {
                                             cloudlogin::dismiss();
                                         }
                                     });
@@ -8523,6 +8545,7 @@ impl App {
     }
 
     fn side_header(&mut self, ui: &mut egui::Ui, title: &str, pin_zone: bool) -> egui::Response {
+        let title = i18n::tr(title);
         let th = self.th;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let drop_here = pin_zone && self.drag.is_some() && self.drop_target == Some(Dest::Pin);
@@ -8566,6 +8589,8 @@ impl App {
         cwd: &Path,
         acts: &mut Vec<Act>,
     ) {
+        // Standardordner („Dokumente“, „Musik“ …) in der gewählten Sprache; eigene Namen bleiben
+        let label = i18n::tr(label);
         let th = self.th;
         let space = if pin_idx.is_none() { self.drive_space.get(path).copied() } else { None };
         let row_h = if space.is_some() { SIDE_ROW_H + 34.0 } else { SIDE_ROW_H };
@@ -8631,7 +8656,7 @@ impl App {
             ui.painter().text(
                 pos2(bar.left(), bar.bottom() + 5.0),
                 Align2::LEFT_TOP,
-                format!("{} frei von {}", human(free), human(total)),
+                format!("{} {} {}", human(free), i18n::pick("frei von", "free of"), human(total)),
                 FontId::proportional(11.5),
                 th.sub,
             );
@@ -8815,7 +8840,7 @@ impl App {
                 }
                 let ir = Rect::from_min_size(pos2(inner.left() + 12.0, rect.center().y - 9.0), vec2(18.0, 18.0));
                 self.icons.paint_trash(ui.painter(), ir, self.trash_bytes.is_some_and(|b| b > 0));
-                ui.painter().text(pos2(ir.right() + 10.0, rect.center().y), Align2::LEFT_CENTER, "Papierkorb", FontId::proportional(14.0), th.text);
+                ui.painter().text(pos2(ir.right() + 10.0, rect.center().y), Align2::LEFT_CENTER, i18n::tr("Papierkorb"), FontId::proportional(14.0), th.text);
                 if let Some(b) = self.trash_bytes {
                     ui.painter().text(
                         pos2(inner.right() - 10.0, rect.center().y),
@@ -8861,7 +8886,7 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.add_space(14.0);
                             ui.spinner();
-                            ui.label(egui::RichText::new("Suche …").size(12.0).color(th.sub));
+                            ui.label(egui::RichText::new(crate::i18n::tr("Suche …")).size(12.0).color(th.sub));
                         });
                     }
                     for i in 0..self.git.len() {
@@ -8921,7 +8946,7 @@ impl App {
                     );
                     let te = egui::TextEdit::singleline(&mut self.pc_query)
                         .frame(false)
-                        .hint_text(if cfg!(target_os = "android") { "Gerät durchsuchen" } else { "PC durchsuchen (alle Laufwerke)" })
+                        .hint_text(i18n::tr(if cfg!(target_os = "android") { "Gerät durchsuchen" } else { "PC durchsuchen (alle Laufwerke)" }))
                         .margin(Margin {
                             left: 34.0,
                             right: 8.0,
@@ -8938,7 +8963,7 @@ impl App {
                     }
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);
-                        if ui.add(egui::Label::new(egui::RichText::new("Inhalt durchsuchen (PDFs, Bilder, Dokumente) …").size(12.0).color(th.accent)).sense(Sense::click())).on_hover_text("z. B. „finde die Rechnung von Media Markt“ – liest Text in PDFs, Bildern (Texterkennung) und Dokumenten im aktuellen Ordner").clicked() {
+                        if ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr("Inhalt durchsuchen (PDFs, Bilder, Dokumente) …")).size(12.0).color(th.accent)).sense(Sense::click())).on_hover_text(crate::i18n::tr("z. B. „finde die Rechnung von Media Markt“ – liest Text in PDFs, Bildern (Texterkennung) und Dokumenten im aktuellen Ordner")).clicked() {
                             acts.push(Act::ContentSearch(None));
                         }
                     });
@@ -9019,7 +9044,7 @@ impl App {
         } else if single {
             paths[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
         } else {
-            format!("{} Elemente", paths.len())
+            format!("{} {}", paths.len(), i18n::pick("Elemente", "items"))
         };
         let can_paste = self.clip.is_some() || clip::has_files();
         // Kacheln: (Symbol, Text, Aktion)
@@ -9049,6 +9074,12 @@ impl App {
             tiles.push((Ic::Trash, "Löschen", Some(Act::DeletePerm(paths.clone()))));
             tiles.push((Ic::Info, "Eigenschaften", single.then(|| Act::Props(first.clone()))));
 
+            if single {
+                rows.push((Ic::Open, desktop::file_manager_label().into(), Some(Act::RevealNative(first.clone()))));
+            }
+            if single && !dir && desktop::wallpaper_ok(&first) {
+                rows.push((Ic::Pictures, "Als Hintergrundbild festlegen".into(), Some(Act::SetWallpaper(first.clone()))));
+            }
             if single && !dir {
                 rows.push((Ic::Open, "Öffnen mit …".into(), Some(Act::OpenWith(first.clone()))));
                 let (in_pv, kind) = (self.st.preview_open.contains(open_kind(&first)), open_kind(&first));
@@ -9075,7 +9106,7 @@ impl App {
                 }
                 for t in targets.into_iter().take(6) {
                     let a = if single { Act::Convert(first.clone(), t.to_string()) } else { Act::ConvertMany(paths.clone(), t.to_string()) };
-                    rows.push((Ic::Refresh, format!("Umwandeln in .{t}"), Some(a)));
+                    rows.push((Ic::Refresh, format!("{} .{t}", i18n::pick("Umwandeln in", "Convert to")), Some(a)));
                 }
             }
             rows.push((Ic::Download, "Als ZIP komprimieren".into(), Some(Act::Compress(paths.clone(), Format::Zip))));
@@ -9119,7 +9150,7 @@ impl App {
                                         ui.painter().rect_filled(r, 16.0, if down { th.press } else { th.field });
                                         let col = if enabled { th.text } else { th.sub.gamma_multiply(0.5) };
                                         ui::draw(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.top() + 27.0), vec2(22.0, 22.0)), *ic, if enabled { th.accent } else { col });
-                                        ui.painter().text(pos2(r.center().x, r.bottom() - 15.0), Align2::CENTER_CENTER, *label, FontId::proportional(12.5), col);
+                                        ui.painter().text(pos2(r.center().x, r.bottom() - 15.0), Align2::CENTER_CENTER, crate::i18n::tr(label), FontId::proportional(12.5), col);
                                         if resp.clicked() && enabled {
                                             chosen = Some((true, *label));
                                         }
@@ -9267,7 +9298,7 @@ impl App {
         if m.len() <= 4 {
             entries(ui);
         } else {
-            ui.menu_button("Plugins", |ui| {
+            ui.menu_button(crate::i18n::tr("Plugins"), |ui| {
                 ui.set_min_width(250.0);
                 entries(ui);
             });
@@ -9324,7 +9355,7 @@ impl App {
                         if ui.add(primary_button(&th, "Schließen")).clicked() {
                             close = true;
                         }
-                        if ui.add(egui::Button::new("Kopieren").min_size(vec2(96.0, 30.0))).clicked() {
+                        if ui.add(egui::Button::new(crate::i18n::tr("Kopieren")).min_size(vec2(96.0, 30.0))).clicked() {
                             ctx.copy_text(d.text.clone());
                         }
                     });
@@ -9335,7 +9366,7 @@ impl App {
         }
         if let Some((key, q, sel)) = self.plugin_ask.clone() {
             let mut answer = None;
-            egui::Window::new("Plugin-Befehl ausführen?")
+            egui::Window::new(crate::i18n::tr("Plugin-Befehl ausführen?"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -9347,7 +9378,7 @@ impl App {
                         if ui.add(primary_button(&th, "Ausführen")).clicked() {
                             answer = Some(true);
                         }
-                        if ui.add(egui::Button::new("Abbrechen").min_size(vec2(96.0, 30.0))).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        if ui.add(egui::Button::new(crate::i18n::tr("Abbrechen")).min_size(vec2(96.0, 30.0))).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                             answer = Some(false);
                         }
                     });
@@ -9368,10 +9399,10 @@ impl App {
             return;
         }
         let st = self.st.clone();
-        ui.menu_button("Ansicht", |ui| menu_view(ui, pn, acts));
-        ui.menu_button("Sortieren nach", |ui| menu_sort(ui, pn, &st, acts));
-        ui.menu_button("Gruppieren nach", |ui| menu_group(ui, pn, acts));
-        ui.menu_button("Filtern", |ui| menu_filter(ui, pn, acts));
+        ui.menu_button(crate::i18n::tr("Ansicht"), |ui| menu_view(ui, pn, acts));
+        ui.menu_button(crate::i18n::tr("Sortieren nach"), |ui| menu_sort(ui, pn, &st, acts));
+        ui.menu_button(crate::i18n::tr("Gruppieren nach"), |ui| menu_group(ui, pn, acts));
+        ui.menu_button(crate::i18n::tr("Filtern"), |ui| menu_filter(ui, pn, acts));
         if menu_item(ui, "Aktualisieren", "F5", true) {
             acts.push(Act::Refresh);
         }
@@ -9398,7 +9429,7 @@ impl App {
         if menu_item(ui, "Einfügen", "Strg+V", self.clip.is_some() || clip::has_files()) {
             acts.push(Act::PasteInto(pn.cwd.clone()));
         }
-        ui.menu_button("Neu", |ui| {
+        ui.menu_button(crate::i18n::tr("Neu"), |ui| {
             if menu_item(ui, "Ordner", "Strg+Umschalt+N", true) {
                 acts.push(Act::NewFolder);
             }
@@ -9413,13 +9444,13 @@ impl App {
         }
         // Android: kein Terminal, keine Desktop-Editoren, KI-Agenten, Dual-Panel oder Papierkorb
         let android = cfg!(target_os = "android");
-        if !android && ui::menu_entry(ui, Some(Ic::Terminal), "Terminal hier öffnen", &self.keymap.label("term.new"), true, false) {
+        if !android && ui::menu_entry(ui, Some(Ic::Terminal), "Terminal hier öffnen", &self.keymap.label(crate::i18n::tr("term.new")), true, false) {
             acts.push(Act::Terminal(None, pn.cwd.clone()));
         }
         if !android && !self.ed_paths.is_empty() {
             let eds = self.ed_paths.clone();
             let cwd = pn.cwd.clone();
-            ui.menu_button("Ordner öffnen in", |ui| {
+            ui.menu_button(crate::i18n::tr("Ordner öffnen in"), |ui| {
                 ui.set_min_width(250.0);
                 for (k, n, _) in eds {
                     if ui::menu_entry(ui, Some(Ic::Code), &n, "", true, false) {
@@ -9430,7 +9461,7 @@ impl App {
         }
         if !android && self.st.ai_enabled {
             let (backends, keys) = (self.backends(), self.keymap.clone());
-            ui.menu_button("KI", |ui| {
+            ui.menu_button(crate::i18n::tr("KI"), |ui| {
                 ui.set_min_width(240.0);
                 ai_menu(ui, &pn.cwd, &keys, &backends, acts);
             });
@@ -9438,10 +9469,10 @@ impl App {
         if !android && self.git_st.is_none() && self.git_ok && ui::menu_entry(ui, Some(Ic::Git), "Git-Repository erstellen / klonen …", "", true, false) {
             acts.push(Act::GitView(pn.cwd.clone()));
         }
-        if self.git_st.is_some() && ui::menu_entry(ui, Some(Ic::Git), "Git-Repository anzeigen", &self.keymap.label("git.view"), true, false) {
+        if self.git_st.is_some() && ui::menu_entry(ui, Some(Ic::Git), "Git-Repository anzeigen", &self.keymap.label(crate::i18n::tr("git.view")), true, false) {
             acts.push(Act::GitView(pn.cwd.clone()));
         }
-        ui.menu_button("Werkzeuge", |ui| {
+        ui.menu_button(crate::i18n::tr("Werkzeuge"), |ui| {
             ui.set_min_width(250.0);
             tools_items(ui, acts);
         });
@@ -9502,7 +9533,7 @@ impl App {
             let editors: Vec<(String, String)> = self.ed_paths.iter().map(|e| (e.0.clone(), e.1.clone())).collect();
             if single_dir {
                 if !editors.is_empty() {
-                    ui.menu_button("Ordner öffnen in", |ui| {
+                    ui.menu_button(crate::i18n::tr("Ordner öffnen in"), |ui| {
                         ui.set_min_width(250.0);
                         for (k, n) in &editors {
                             if ui::menu_entry(ui, Some(Ic::Code), n, "", true, false) {
@@ -9515,7 +9546,7 @@ impl App {
                     acts.push(Act::Terminal(None, p0.clone()));
                 }
             } else {
-                ui.menu_button("Öffnen mit", |ui| {
+                ui.menu_button(crate::i18n::tr("Öffnen mit"), |ui| {
                     ui.set_min_width(250.0);
                     if editors::is_text(&name) || !editors.is_empty() {
                         for (k, n) in &editors {
@@ -9604,7 +9635,7 @@ impl App {
             .cloned()
             .collect();
         ui.separator();
-        ui.menu_button("Komprimieren in …", |ui| {
+        ui.menu_button(crate::i18n::tr("Komprimieren in …"), |ui| {
             for f in Format::ALL {
                 if menu_item(ui, f.label(), "", true) {
                     acts.push(Act::Compress(paths.clone(), f));
@@ -9645,14 +9676,22 @@ impl App {
                 acts.push(Act::TransferOther(paths.clone(), false));
             }
         }
-        if menu_item(ui, "Mit Foldex teilen …", &self.keymap.label("file.share"), paths.iter().any(|p| fsx::is_file(&p))) {
+        if menu_item(ui, "Mit Foldex teilen …", &self.keymap.label(crate::i18n::tr("file.share")), paths.iter().any(|p| fsx::is_file(&p))) {
             acts.push(Act::Share(paths.clone()));
         }
         if share::NATIVE_SHARE && menu_item(ui, if cfg!(target_os = "android") { "Mit Android teilen …" } else { "Mit Windows teilen …" }, "", paths.iter().any(|p| fsx::is_file(&p))) {
             acts.push(Act::ShareSystem(paths.clone()));
         }
+        if paths.len() == 1 {
+            if menu_item(ui, desktop::file_manager_label(), "", true) {
+                acts.push(Act::RevealNative(paths[0].clone()));
+            }
+            if fsx::is_file(&paths[0]) && desktop::wallpaper_ok(&paths[0]) && menu_item(ui, "Als Hintergrundbild festlegen", "", true) {
+                acts.push(Act::SetWallpaper(paths[0].clone()));
+            }
+        }
         // nur bei Formaten, die sich drucken lassen
-        if paths.iter().any(|p| !fsx::is_dir(p) && print::supported(p)) && menu_item(ui, "Drucken", &self.keymap.label("file.print"), true) {
+        if paths.iter().any(|p| !fsx::is_dir(p) && print::supported(p)) && menu_item(ui, "Drucken", &self.keymap.label(crate::i18n::tr("file.print")), true) {
             acts.push(Act::Print(paths.clone()));
         }
         if menu_item(ui, "Pfad kopieren", "", true) {
@@ -9837,7 +9876,7 @@ impl App {
                     ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, th.line));
                     ui.painter().text(pos2(head.left() + 12.0, head.center().y), Align2::LEFT_CENTER, "Vorschau", FontId::proportional(12.5), th.sub);
                     let close = Rect::from_center_size(pos2(head.right() - 16.0, head.center().y), vec2(24.0, 22.0));
-                    if ui::tool_btn_at(ui, &th, close, Id::new(("pvclose", tid, pi)), Ic::Close, &format!("Vorschau dieser Kachel schließen ({})", self.keymap.label("view.preview")), false).clicked() {
+                    if ui::tool_btn_at(ui, &th, close, Id::new(("pvclose", tid, pi)), Ic::Close, &format!("Vorschau dieser Kachel schließen ({})", self.keymap.label(crate::i18n::tr("view.preview"))), false).clicked() {
                         pn.preview_on = false;
                     }
                     for (k, s) in PvSide::ALL.into_iter().rev().enumerate() {
@@ -9976,7 +10015,7 @@ impl App {
                 tab.right() - if show_x { 28.0 } else { 8.0 } - (ir.right() + 7.0),
             );
             let cr = Rect::from_center_size(pos2(tab.right() - 13.0, tab.center().y), vec2(20.0, 20.0));
-            let cresp = ui.interact(clipped(cr.expand(ui::TOUCH)), resp.id.with("x"), Sense::click()).on_hover_text("Tab schließen");
+            let cresp = ui.interact(clipped(cr.expand(ui::TOUCH)), resp.id.with("x"), Sense::click()).on_hover_text(crate::i18n::tr("Tab schließen"));
             if show_x {
                 if cresp.hovered() {
                     ui.painter().rect_filled(cr, 4.0, th.hover);
@@ -10011,7 +10050,7 @@ impl App {
                 }
             }
             resp.context_menu(|ui| {
-                if ui::menu_entry(ui, Some(Ic::Close), "Tab schließen", &self.keymap.label("tile.close"), true, false) {
+                if ui::menu_entry(ui, Some(Ic::Close), "Tab schließen", &self.keymap.label(crate::i18n::tr("tile.close")), true, false) {
                     acts.push(Act::SubClose(pi, k));
                 }
                 if n > 1 && ui::menu_entry(ui, Some(Ic::Window), "Als eigenen Tab lösen", "", true, false) {
@@ -10038,7 +10077,7 @@ impl App {
         }
         // „+“: neuer Tab in dieser Kachel; Rechtsklick: Terminal / Git
         let pr = Rect::from_min_size(pos2((x + 2.0).min(tabs_area.right() + 2.0), strip.top() + 4.0), vec2(30.0, 28.0));
-        let tip = format!("Neuer Tab in dieser Kachel ({})  ·  Rechtsklick: Terminal, Git", self.keymap.label("tile.newtab"));
+        let tip = format!("Neuer Tab in dieser Kachel ({})  ·  Rechtsklick: Terminal, Git", self.keymap.label(crate::i18n::tr("tile.newtab")));
         let presp = ui::tool_btn_at(ui, &th, pr, ui.id().with(("subplus", pi)), Ic::Plus, &tip, false);
         let cwd = pn.cwd.clone();
         if presp.clicked() {
@@ -10046,7 +10085,7 @@ impl App {
         }
         let shells = self.shells.clone();
         presp.context_menu(|ui| {
-            if ui::menu_entry(ui, Some(Ic::NewFolder), "Ordner-Tab", &self.keymap.label("tile.newtab"), true, false) {
+            if ui::menu_entry(ui, Some(Ic::NewFolder), "Ordner-Tab", &self.keymap.label(crate::i18n::tr("tile.newtab")), true, false) {
                 acts.push(Act::SubNew(pi, cwd.clone()));
             }
             ui::menu_sep(ui);
@@ -10151,6 +10190,7 @@ impl App {
         let backends = if st.ai_enabled { self.backends() } else { Vec::new() };
         let dual = self.dual_now;
         let tip = |label: &str, id: &str| {
+            let label = crate::i18n::tr(label);
             let k = keys.label(id);
             if k.is_empty() {
                 label.to_string()
@@ -10195,7 +10235,7 @@ impl App {
                             "new" => {
                                 let r = ui::cmd_btn(ui, &th, Some(Ic::Plus), "Neu", !searching && !pn.trash, true);
                                 dropdown(ui, &r, ui.id().with("dd_new"), |ui| {
-                                    if menu_item(ui, "Ordner", &keys.label("file.newfolder"), true) {
+                                    if menu_item(ui, "Ordner", &keys.label(crate::i18n::tr("file.newfolder")), true) {
                                         acts.push(Act::NewFolder);
                                     }
                                     if menu_item(ui, "Textdokument", "", true) {
@@ -10209,12 +10249,12 @@ impl App {
                                 }
                             }
                             "cut" => {
-                                if ui::cmd_btn(ui, &th, Some(Ic::Cut), "", has_sel, false).on_hover_text("Ausschneiden (Strg+X)").clicked() {
+                                if ui::cmd_btn(ui, &th, Some(Ic::Cut), "", has_sel, false).on_hover_text(crate::i18n::tr("Ausschneiden (Strg+X)")).clicked() {
                                     acts.push(Act::SetClip(paths.clone(), true));
                                 }
                             }
                             "copy" => {
-                                if ui::cmd_btn(ui, &th, Some(Ic::Copy), "", has_sel, false).on_hover_text("Kopieren (Strg+C)").clicked() {
+                                if ui::cmd_btn(ui, &th, Some(Ic::Copy), "", has_sel, false).on_hover_text(crate::i18n::tr("Kopieren (Strg+C)")).clicked() {
                                     acts.push(Act::SetClip(paths.clone(), false));
                                 }
                             }
@@ -10239,14 +10279,14 @@ impl App {
                                 if r.clicked() {
                                     acts.push(Act::Undo);
                                 }
-                                r.on_hover_text(undo.as_ref().map_or("Rückgängig".into(), |l| format!("Rückgängig: {l} ({})", keys.label("file.undo"))));
+                                r.on_hover_text(undo.as_ref().map_or("Rückgängig".into(), |l| format!("Rückgängig: {l} ({})", keys.label(crate::i18n::tr("file.undo")))));
                             }
                             "redo" => {
                                 let r = ui::cmd_btn(ui, &th, Some(Ic::Redo), "", redo.is_some(), false);
                                 if r.clicked() {
                                     acts.push(Act::Redo);
                                 }
-                                r.on_hover_text(redo.as_ref().map_or("Wiederholen".into(), |l| format!("Wiederholen: {l} ({})", keys.label("file.redo"))));
+                                r.on_hover_text(redo.as_ref().map_or("Wiederholen".into(), |l| format!("Wiederholen: {l} ({})", keys.label(crate::i18n::tr("file.redo")))));
                             }
                             "sort" => {
                                 let r = ui::cmd_btn(ui, &th, Some(Ic::Sort), "Sortieren", !searching, true);
@@ -10262,7 +10302,7 @@ impl App {
                                     ui::menu_label(ui, "Gruppieren nach");
                                     menu_group(ui, pn, acts);
                                     ui::menu_sep(ui);
-                                    if ui::menu_entry(ui, Some(Ic::Eye), "Versteckte Dateien", &keys.label("view.hidden"), true, st.show_hidden) {
+                                    if ui::menu_entry(ui, Some(Ic::Eye), "Versteckte Dateien", &keys.label(crate::i18n::tr("view.hidden")), true, st.show_hidden) {
                                         acts.push(Act::Cmd("view.hidden"));
                                     }
                                 });
@@ -10275,13 +10315,13 @@ impl App {
                             "select" => {
                                 let r = ui::cmd_btn(ui, &th, Some(Ic::Select), "Auswahl", !searching, true);
                                 dropdown(ui, &r, ui.id().with("dd_select"), |ui| {
-                                    if menu_item(ui, "Alles auswählen", &keys.label("file.selectall"), true) {
+                                    if menu_item(ui, "Alles auswählen", &keys.label(crate::i18n::tr("file.selectall")), true) {
                                         acts.push(Act::SelectAll);
                                     }
-                                    if ui::menu_entry(ui, Some(Ic::Select), "Auswahl umkehren", &keys.label("file.invert"), true, false) {
+                                    if ui::menu_entry(ui, Some(Ic::Select), "Auswahl umkehren", &keys.label(crate::i18n::tr("file.invert")), true, false) {
                                         acts.push(Act::Cmd("file.invert"));
                                     }
-                                    if ui::menu_entry(ui, Some(Ic::Select), "Nach Regeln auswählen …", &keys.label("file.selectrules"), true, false) {
+                                    if ui::menu_entry(ui, Some(Ic::Select), "Nach Regeln auswählen …", &keys.label(crate::i18n::tr("file.selectrules")), true, false) {
                                         acts.push(Act::SelectRules);
                                     }
                                 });
@@ -10316,12 +10356,12 @@ impl App {
                                 }
                             }
                             "props" => {
-                                if ui::cmd_btn(ui, &th, Some(Ic::Info), "", true, false).on_hover_text("Eigenschaften").clicked() {
+                                if ui::cmd_btn(ui, &th, Some(Ic::Info), "", true, false).on_hover_text(crate::i18n::tr("Eigenschaften")).clicked() {
                                     acts.push(Act::Props(if paths.len() == 1 { paths[0].clone() } else { pn.cwd.clone() }));
                                 }
                             }
                             "copypath" => {
-                                if ui::cmd_btn(ui, &th, Some(Ic::Copy), "Pfad", true, false).on_hover_text("Pfad der Auswahl bzw. des Ordners kopieren").clicked() {
+                                if ui::cmd_btn(ui, &th, Some(Ic::Copy), "Pfad", true, false).on_hover_text(crate::i18n::tr("Pfad der Auswahl bzw. des Ordners kopieren")).clicked() {
                                     let t = if paths.is_empty() { pn.cwd.display().to_string() } else { paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n") };
                                     acts.push(Act::CopyText(t));
                                 }
@@ -10392,10 +10432,10 @@ impl App {
         let right = rect.right() - 12.0;
         let [dl, tl, sl] = self.col_lefts(rect.left(), right);
         let cells = [
-            (SortBy::Name, "Name", rect.left() + 12.0, dl - 8.0),
-            (SortBy::Date, "Änderungsdatum", dl, tl),
-            (SortBy::Type, "Typ", tl, sl),
-            (SortBy::Size, "Größe", sl, right),
+            (SortBy::Name, i18n::tr("Name"), rect.left() + 12.0, dl - 8.0),
+            (SortBy::Date, i18n::tr("Änderungsdatum"), dl, tl),
+            (SortBy::Type, i18n::tr("Typ"), tl, sl),
+            (SortBy::Size, i18n::tr("Größe"), sl, right),
         ];
         for (k, (s, title, l, r)) in cells.iter().enumerate() {
             if k > 0 && *r - *l < 1.0 {
@@ -10492,14 +10532,14 @@ impl App {
             .loading_since
             .is_some_and(|t| t.elapsed() > Duration::from_millis(150))
         {
-            Some("Wird geladen …".to_string())
+            Some(i18n::tr("Wird geladen …").to_string())
         } else if pn.view.is_empty() && !pn.is_loading() {
             Some(if pn.filter.active() {
-                "Keine Elemente entsprechen dem Filter.".to_string()
+                i18n::tr("Keine Elemente entsprechen dem Filter.").to_string()
             } else if pn.query.trim().is_empty() {
-                "Dieser Ordner ist leer.".to_string()
+                i18n::tr("Dieser Ordner ist leer.").to_string()
             } else {
-                "Keine Treffer in diesem Ordner.".to_string()
+                i18n::tr("Keine Treffer in diesem Ordner.").to_string()
             })
         } else {
             None
@@ -11115,25 +11155,16 @@ impl App {
                 "Startseite".to_string()
             } else if let Some(sv) = &pn.search {
                 if sv.sel.is_empty() {
-                    format!("{} Treffer", sv.hits.len())
+                    format!("{} {}", sv.hits.len(), i18n::pick("Treffer", "results"))
                 } else {
-                    format!("{} Treffer   |   {} ausgewählt", sv.hits.len(), sv.sel.len())
+                    if i18n::english() { format!("{} results   |   {} selected", sv.hits.len(), sv.sel.len()) } else { format!("{} Treffer   |   {} ausgewählt", sv.hits.len(), sv.sel.len()) }
                 }
             } else if pn.sel.is_empty() {
-                format!("{} Elemente{}", pn.view.len(), if pn.filter.active() { " (gefiltert)" } else { "" })
+                format!("{} {}{}", pn.view.len(), i18n::pick("Elemente", "items"), if pn.filter.active() { i18n::pick(" (gefiltert)", " (filtered)") } else { "" })
             } else if pn.sel_size > 0 {
-                format!(
-                    "{} Elemente   |   {} ausgewählt   {}",
-                    pn.view.len(),
-                    pn.sel.len(),
-                    human(pn.sel_size)
-                )
+                format!("{} {}   |   {} {}   {}", pn.view.len(), i18n::pick("Elemente", "items"), pn.sel.len(), i18n::pick("ausgewählt", "selected"), human(pn.sel_size))
             } else {
-                format!(
-                    "{} Elemente   |   {} ausgewählt",
-                    pn.view.len(),
-                    pn.sel.len()
-                )
+                format!("{} {}   |   {} {}", pn.view.len(), i18n::pick("Elemente", "items"), pn.sel.len(), i18n::pick("ausgewählt", "selected"))
             }
         };
         ui.horizontal(|ui| {
@@ -11171,7 +11202,7 @@ impl App {
                         .color(th.sub),
                 );
                 if let Some(c) = &j.cancel {
-                    if !cancelled && ui.small_button("Abbrechen").on_hover_text("Nach dem aktuellen Element anhalten – nichts geht verloren").clicked() {
+                    if !cancelled && ui.small_button(crate::i18n::tr("Abbrechen")).on_hover_text(crate::i18n::tr("Nach dem aktuellen Element anhalten – nichts geht verloren")).clicked() {
                         c.store(true, Relaxed);
                     }
                 }
@@ -11216,7 +11247,7 @@ impl App {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 decision = Some(None);
             }
-            egui::Window::new("Namenskonflikt")
+            egui::Window::new(crate::i18n::tr("Namenskonflikt"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -11241,22 +11272,22 @@ impl App {
                     });
                     ui.add_space(6.0);
                     ui.label(
-                        egui::RichText::new("„Ersetzen“ legt die vorhandenen Elemente in den Papierkorb – mit Strg+Z lässt sich das rückgängig machen.")
+                        egui::RichText::new(crate::i18n::tr("„Ersetzen“ legt die vorhandenen Elemente in den Papierkorb – mit Strg+Z lässt sich das rückgängig machen."))
                             .size(12.0)
                             .color(sub),
                     );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Ersetzen").clicked() {
+                        if ui.button(crate::i18n::tr("Ersetzen")).clicked() {
                             decision = Some(Some(Policy::Replace));
                         }
-                        if ui.button("Beide behalten").clicked() {
+                        if ui.button(crate::i18n::tr("Beide behalten")).clicked() {
                             decision = Some(Some(Policy::KeepBoth));
                         }
-                        if ui.button("Überspringen").clicked() {
+                        if ui.button(crate::i18n::tr("Überspringen")).clicked() {
                             decision = Some(Some(Policy::Skip));
                         }
-                        if ui.button("Abbrechen").clicked() {
+                        if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                             decision = Some(None);
                         }
                     });
@@ -11273,7 +11304,7 @@ impl App {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 decision = Some(false);
             }
-            egui::Window::new("Endgültig löschen?")
+            egui::Window::new(crate::i18n::tr("Endgültig löschen?"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -11284,10 +11315,10 @@ impl App {
                     ));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Endgültig löschen").clicked() {
+                        if ui.button(crate::i18n::tr("Endgültig löschen")).clicked() {
                             decision = Some(true);
                         }
-                        if ui.button("Abbrechen").clicked() {
+                        if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                             decision = Some(false);
                         }
                     });
@@ -11301,7 +11332,7 @@ impl App {
         // Seitenleiste umbenennen
         if let Some((i, mut buf)) = self.side_rename.take() {
             let mut keep = true;
-            egui::Window::new("Umbenennen")
+            egui::Window::new(crate::i18n::tr("Umbenennen"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -11310,7 +11341,7 @@ impl App {
                     r.request_focus();
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
                     ui.horizontal(|ui| {
-                        if ui.button("OK").clicked() || enter {
+                        if ui.button(crate::i18n::tr("OK")).clicked() || enter {
                             if let Some(e) = self.side.pins.get_mut(i) {
                                 if !buf.trim().is_empty() {
                                     e.label = buf.trim().to_string();
@@ -11319,7 +11350,7 @@ impl App {
                             self.side.save();
                             keep = false;
                         }
-                        if ui.button("Abbrechen").clicked()
+                        if ui.button(crate::i18n::tr("Abbrechen")).clicked()
                             || ui.input(|i| i.key_pressed(Key::Escape))
                         {
                             keep = false;
@@ -11338,7 +11369,7 @@ impl App {
             let mut act: Option<Act> = None;
             // feste Breite (Handy: Bildschirmbreite), lange Namen und Pfade umbrechen
             let w = (ctx.screen_rect().width() - 48.0).min(460.0);
-            egui::Window::new("Eigenschaften")
+            egui::Window::new(crate::i18n::tr("Eigenschaften"))
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
@@ -11386,15 +11417,15 @@ impl App {
                             };
                             row(ui, "Größe", sz);
                             row(ui, "Erstellt", p.created.clone());
-                            row(ui, "Geändert", p.modified.clone());
+                            row(ui, i18n::tr("Geändert"), p.modified.clone());
                         });
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
                         let h = if cfg!(target_os = "android") { 40.0 } else { 28.0 };
-                        if ui.add(egui::Button::new("Öffnen").min_size(vec2(90.0, h))).clicked() {
+                        if ui.add(egui::Button::new(crate::i18n::tr("Öffnen")).min_size(vec2(90.0, h))).clicked() {
                             act = Some(if p.is_dir { Act::Go(p.path.clone()) } else { Act::OpenFile(p.path.clone()) });
                         }
-                        if ui.add(egui::Button::new("Pfad kopieren").min_size(vec2(110.0, h))).clicked() {
+                        if ui.add(egui::Button::new(crate::i18n::tr("Pfad kopieren")).min_size(vec2(110.0, h))).clicked() {
                             act = Some(Act::CopyText(p.path.display().to_string()));
                         }
                     });
@@ -11454,18 +11485,18 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
-                    let b = egui::Button::new(egui::RichText::new("Papierkorb leeren").color(Color32::WHITE))
+                    let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Papierkorb leeren")).color(Color32::WHITE))
                         .fill(Color32::from_rgb(196, 62, 54));
                     if ui.add_enabled(!tw.rows.is_empty(), b).clicked() {
                         tw.ask = Some(TrashAsk::Empty);
                     }
-                    if ui.add_enabled(!tw.sel.is_empty(), egui::Button::new("Wiederherstellen")).clicked() {
+                    if ui.add_enabled(!tw.sel.is_empty(), egui::Button::new(crate::i18n::tr("Wiederherstellen"))).clicked() {
                         restore = true;
                     }
-                    if ui.add_enabled(!tw.sel.is_empty(), egui::Button::new("Endgültig löschen")).clicked() {
+                    if ui.add_enabled(!tw.sel.is_empty(), egui::Button::new(crate::i18n::tr("Endgültig löschen"))).clicked() {
                         tw.ask = Some(TrashAsk::DeleteSel);
                     }
-                    if ui.button("Aktualisieren").clicked() {
+                    if ui.button(crate::i18n::tr("Aktualisieren")).clicked() {
                         reload = true;
                     }
                     let total: u64 = tw.rows.iter().filter_map(|r| r.size).sum();
@@ -11487,7 +11518,7 @@ impl App {
                                     "Ausgewählte Elemente endgültig löschen? Das ist nicht rückgängig zu machen."
                                 },
                             );
-                            if ui.button("Ja, löschen").clicked() {
+                            if ui.button(crate::i18n::tr("Ja, löschen")).clicked() {
                                 if all {
                                     purge_all = true;
                                 } else {
@@ -11495,7 +11526,7 @@ impl App {
                                 }
                                 tw.ask = None;
                             }
-                            if ui.button("Abbrechen").clicked() {
+                            if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                                 tw.ask = None;
                             }
                         });
@@ -11508,10 +11539,10 @@ impl App {
                 } else if tw.rx.is_some() {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Wird geladen …");
+                        ui.label(crate::i18n::tr("Wird geladen …"));
                     });
                 } else if tw.rows.is_empty() {
-                    ui.label("Der Papierkorb ist leer.");
+                    ui.label(crate::i18n::tr("Der Papierkorb ist leer."));
                 }
                 let n = tw.rows.len();
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 24.0, n, |ui, range| {
@@ -11613,6 +11644,10 @@ impl App {
         if st.theme != self.st.theme {
             theme_pref(&ctx, st.theme);
         }
+        if st.ui_lang != self.st.ui_lang {
+            i18n::set_lang(&st.ui_lang);
+            ctx.request_repaint();
+        }
         if (st.ui_zoom, st.density, st.corners) != (self.st.ui_zoom, self.st.density, self.st.corners) {
             apply_look(&ctx, &st);
             apply_theme(&ctx, &self.th);
@@ -11690,7 +11725,7 @@ impl App {
             }
             resp.on_hover_text(hint).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
         };
-        egui::Window::new("folder_icon")
+        egui::Window::new(crate::i18n::tr("folder_icon"))
             .title_bar(false)
             .frame(frame)
             .collapsible(false)
@@ -11712,7 +11747,7 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Ordner-Icon ändern").size(17.0).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Ordner-Icon ändern")).size(17.0).strong());
                         ui.add(egui::Label::new(egui::RichText::new(format!("für „{name}“")).size(12.0).color(th.sub)).truncate());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
@@ -11729,15 +11764,15 @@ impl App {
                         ui.horizontal(|ui| {
                             let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                             ui::draw(ui.painter(), ir, Ic::Search, th.sub);
-                            ui.add(egui::TextEdit::singleline(query).frame(false).hint_text("Vorlagen suchen, z. B. music, git …").desired_width((ui.available_width() - bw).max(120.0)));
+                            ui.add(egui::TextEdit::singleline(query).frame(false).hint_text(crate::i18n::tr("Vorlagen suchen, z. B. music, git …")).desired_width((ui.available_width() - bw).max(120.0)));
                         });
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_enabled(cur.is_some(), egui::Button::new("Zurücksetzen").min_size(vec2(100.0, 30.0))).on_hover_text("Wieder das normale Ordnersymbol").clicked() {
+                        if ui.add_enabled(cur.is_some(), egui::Button::new(crate::i18n::tr("Zurücksetzen")).min_size(vec2(100.0, 30.0))).on_hover_text(crate::i18n::tr("Wieder das normale Ordnersymbol")).clicked() {
                             pick = Some(None);
                         }
-                        let own = egui::Button::new(egui::RichText::new("Eigenes Bild …").color(if th.dark { th.bg } else { Color32::WHITE })).fill(th.accent).min_size(vec2(118.0, 30.0));
-                        if ui.add(own).on_hover_text("PNG, JPEG, ICO, SVG, WebP …").clicked() {
+                        let own = egui::Button::new(egui::RichText::new(crate::i18n::tr("Eigenes Bild …")).color(if th.dark { th.bg } else { Color32::WHITE })).fill(th.accent).min_size(vec2(118.0, 30.0));
+                        if ui.add(own).on_hover_text(crate::i18n::tr("PNG, JPEG, ICO, SVG, WebP …")).clicked() {
                             if let Some(f) = rfd::FileDialog::new().add_filter("Bild", &["png", "jpg", "jpeg", "ico", "svg", "webp", "bmp", "gif"]).pick_file() {
                                 pick = Some(Some(foldericons::Spec::Image(f)));
                             }
@@ -11762,7 +11797,7 @@ impl App {
                         ui.horizontal(|ui| {
                             let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                             ui::draw(ui.painter(), ir, Ic::Spark, th.accent);
-                            ui.label(egui::RichText::new("Passt zum Inhalt").size(12.5).strong());
+                            ui.label(egui::RichText::new(crate::i18n::tr("Passt zum Inhalt")).size(12.5).strong());
                         });
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -11889,7 +11924,7 @@ impl App {
         if !pages.iter().any(|p| p.0 == self.settings_page) {
             self.settings_page = pages[0].0.to_string();
         }
-        egui::Window::new("Einstellungen")
+        egui::Window::new(crate::i18n::tr("Einstellungen"))
             .title_bar(false)
             .frame(frame)
             .collapsible(false)
@@ -11898,13 +11933,13 @@ impl App {
             .fixed_size([win_w, max_h])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Einstellungen").size(19.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Einstellungen")).size(19.0).strong());
                     // installierte Version immer sichtbar (Klick → Updates)
                     let ver = egui::Button::new(egui::RichText::new(format!("Foldex {}", update::current())).size(12.0).color(th.sub))
                         .fill(th.field)
                         .stroke(Stroke::new(1.0, th.line))
                         .rounding(Rounding::same(10.0));
-                    if ui.add(ver).on_hover_text("Installierte Version – Klick zeigt die Updates").clicked() {
+                    if ui.add(ver).on_hover_text(crate::i18n::tr("Installierte Version – Klick zeigt die Updates")).clicked() {
                         self.settings_page = "Updates".into();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -11949,7 +11984,7 @@ impl App {
                     return;
                 }
                 if phone {
-                    let back = egui::Button::new(egui::RichText::new("‹  Alle Einstellungen").size(14.5).color(th.accent)).frame(false).min_size(vec2(0.0, 40.0));
+                    let back = egui::Button::new(egui::RichText::new(crate::i18n::tr("‹  Alle Einstellungen")).size(14.5).color(th.accent)).frame(false).min_size(vec2(0.0, 40.0));
                     if ui.add(back).clicked() {
                         self.settings_menu = true;
                     }
@@ -11983,8 +12018,8 @@ impl App {
                     ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
                     let desc = pages.iter().find(|p| p.0 == page).map_or("", |p| p.2);
-                    ui.label(egui::RichText::new(&page).size(17.0).strong());
-                    ui.label(egui::RichText::new(desc).size(12.0).color(th.sub));
+                    ui.label(egui::RichText::new(i18n::tr(&page)).size(17.0).strong());
+                    ui.label(egui::RichText::new(i18n::tr(desc)).size(12.0).color(th.sub));
                     ui.add_space(6.0);
                     ui.ctx().data_mut(|d| d.insert_temp(Id::new("fc_settings_page"), page.clone()));
                 let mut sa = egui::ScrollArea::vertical().id_salt(("settings_page", page.clone())).max_height(body_h - 52.0).auto_shrink([false, false]);
@@ -11997,6 +12032,11 @@ impl App {
                     // Platz für die schwebende Scrollleiste, damit sie keine Karte überdeckt
                     ui.set_max_width(ui.available_width() - 14.0);
                     settings_card(ui, th, "Darstellung", |ui| {
+                        setting_row(ui, th, "Sprache", "Sprache der Oberfläche", |ui| {
+                            let mut de = st.ui_lang == "de";
+                            segmented(ui, th, at, &mut de, &[(false, "English"), (true, "Deutsch")]);
+                            st.ui_lang = if de { "de".into() } else { "en".into() };
+                        });
                         setting_row(ui, th, "Farbschema", "Hell, dunkel oder wie dein System", |ui| {
                             segmented(ui, th, at, &mut st.theme, &[(0u8, "System"), (1, "Hell"), (2, "Dunkel")]);
                         });
@@ -12026,7 +12066,7 @@ impl App {
                                     st.accent = hex.to_string();
                                 }
                             }
-                            if ui.add_enabled(cur.is_some(), egui::Button::new("Theme")).on_hover_text("Akzentfarbe des Themes verwenden").clicked() {
+                            if ui.add_enabled(cur.is_some(), egui::Button::new(crate::i18n::tr("Theme"))).on_hover_text(crate::i18n::tr("Akzentfarbe des Themes verwenden")).clicked() {
                                 st.accent.clear();
                             }
                         });
@@ -12040,7 +12080,7 @@ impl App {
                                         st.ui_font = file.to_string();
                                     }
                                 }
-                                if !cfg!(target_os = "android") && ui.selectable_label(false, "Eigene Schriftdatei …").clicked() {
+                                if !cfg!(target_os = "android") && ui.selectable_label(false, crate::i18n::tr("Eigene Schriftdatei …")).clicked() {
                                     if let Some(f) = rfd::FileDialog::new().add_filter("Schrift", &["ttf", "otf"]).pick_file() {
                                         st.ui_font = f.display().to_string();
                                     }
@@ -12116,20 +12156,20 @@ impl App {
                             paint_theme_preview(ui, &p.t, &p.name);
                             let (builtin, is_active) = (p.builtin, p.id == active_id);
                             ui.horizontal(|ui| {
-                                if ui.add_enabled(!is_active, egui::Button::new("Anwenden")).clicked() {
+                                if ui.add_enabled(!is_active, egui::Button::new(crate::i18n::tr("Anwenden"))).clicked() {
                                     theme_act = Some(ThemeAct::Apply(sel_id.clone()));
                                 }
-                                if ui.button("Exportieren …").on_hover_text("Als JSON speichern, z. B. als Vorlage für ein eigenes Theme").clicked() {
+                                if ui.button(crate::i18n::tr("Exportieren …")).on_hover_text(crate::i18n::tr("Als JSON speichern, z. B. als Vorlage für ein eigenes Theme")).clicked() {
                                     theme_act = Some(ThemeAct::Export(sel_id.clone()));
                                 }
-                                if !builtin && ui.button("Löschen").clicked() {
+                                if !builtin && ui.button(crate::i18n::tr("Löschen")).clicked() {
                                     theme_act = Some(ThemeAct::Delete(sel_id.clone()));
                                 }
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.button("Zurücksetzen").on_hover_text("Foldex Hell / Dunkel verwenden").clicked() {
+                                    if ui.button(crate::i18n::tr("Zurücksetzen")).on_hover_text(crate::i18n::tr("Foldex Hell / Dunkel verwenden")).clicked() {
                                         theme_act = Some(ThemeAct::Reset);
                                     }
-                                    if ui.button("Importieren …").clicked() {
+                                    if ui.button(crate::i18n::tr("Importieren …")).clicked() {
                                         theme_act = Some(ThemeAct::Import);
                                     }
                                 });
@@ -12235,7 +12275,7 @@ impl App {
                             toggle_switch(ui, th, at, &mut st.auto_index);
                         });
                         setting_row(ui, th, "Index neu aufbauen", &format!("Cache: {}", index::cache_dir().display()), |ui| {
-                            if ui.button("Jetzt neu aufbauen").clicked() {
+                            if ui.button(crate::i18n::tr("Jetzt neu aufbauen")).clicked() {
                                 reindex = true;
                             }
                         });
@@ -12259,7 +12299,7 @@ impl App {
                             toggle_switch(ui, th, at, &mut st.term_complete);
                         });
                         setting_row(ui, th, "Eigene Shell", "Programmpfad, z. B. C:\\msys64\\usr\\bin\\bash.exe", |ui| {
-                            if ui.button("Durchsuchen …").clicked() {
+                            if ui.button(crate::i18n::tr("Durchsuchen …")).clicked() {
                                 if let Some(f) = rfd::FileDialog::new().add_filter("Programm", &["exe", "cmd", "bat"]).pick_file() {
                                     st.term_shell = f.display().to_string();
                                 }
@@ -12267,7 +12307,7 @@ impl App {
                         });
                     });
                     settings_card(ui, th, "Editoren", |ui| {
-                        ui.label(egui::RichText::new("Eingeschaltete Editoren erscheinen unter „Öffnen mit“ und „Ordner öffnen in“.").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Eingeschaltete Editoren erscheinen unter „Öffnen mit“ und „Ordner öffnen in“.")).size(12.0).color(th.sub));
                         for (key, detected) in self.ed_detected.clone() {
                             let Some(d) = editors::def(&key) else { continue };
                             let mut on = st.editor_on.get(&key).copied().unwrap_or(d.default_on);
@@ -12284,12 +12324,12 @@ impl App {
                             let mut pick: Option<Option<String>> = None;
                             setting_row(ui, th, d.name, &desc, |ui| {
                                 toggle_switch(ui, th, at, &mut on);
-                                if ui.small_button("Pfad …").on_hover_text("Programm selbst auswählen").clicked() {
+                                if ui.small_button(crate::i18n::tr("Pfad …")).on_hover_text(crate::i18n::tr("Programm selbst auswählen")).clicked() {
                                     if let Some(f) = rfd::FileDialog::new().add_filter("Programm", &["exe", "cmd", "bat"]).pick_file() {
                                         pick = Some(Some(f.display().to_string()));
                                     }
                                 }
-                                if !custom.is_empty() && ui.small_button("Automatisch").on_hover_text("Eigenen Pfad entfernen").clicked() {
+                                if !custom.is_empty() && ui.small_button(crate::i18n::tr("Automatisch")).on_hover_text(crate::i18n::tr("Eigenen Pfad entfernen")).clicked() {
                                     pick = Some(None);
                                 }
                             });
@@ -12307,14 +12347,14 @@ impl App {
                             }
                         }
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Eigene Editoren").size(12.5).strong().color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Eigene Editoren")).size(12.5).strong().color(th.sub));
                         let mut remove = None;
                         for (i, (name, path)) in st.custom_editors.iter().enumerate() {
                             ui.horizontal(|ui| {
                                 ui.label(name);
                                 ui.label(egui::RichText::new(path).size(12.0).color(if Path::new(path).is_file() { th.sub } else { th.danger }));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.small_button("Entfernen").clicked() {
+                                    if ui.small_button(crate::i18n::tr("Entfernen")).clicked() {
                                         remove = Some(i);
                                     }
                                 });
@@ -12323,7 +12363,7 @@ impl App {
                         if let Some(i) = remove {
                             st.custom_editors.remove(i);
                         }
-                        if ui.button("Editor hinzufügen …").clicked() {
+                        if ui.button(crate::i18n::tr("Editor hinzufügen …")).clicked() {
                             if let Some(f) = rfd::FileDialog::new().add_filter("Programm", &["exe", "cmd", "bat"]).pick_file() {
                                 let name = f.file_stem().map_or("Editor".into(), |n| n.to_string_lossy().into_owned());
                                 st.custom_editors.push((name, f.display().to_string()));
@@ -12355,11 +12395,11 @@ impl App {
                     if st.ai_enabled {
                     settings_card(ui, th, "KI", |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new("KI-Agenten").size(14.5).strong());
+                            ui.label(egui::RichText::new(crate::i18n::tr("KI-Agenten")).size(14.5).strong());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if self.agent_scan.is_some() {
                                     ui.spinner();
-                                } else if ui.small_button("Neu prüfen").on_hover_text("Nach einer Installation erneut suchen").clicked() {
+                                } else if ui.small_button(crate::i18n::tr("Neu prüfen")).on_hover_text(crate::i18n::tr("Nach einer Installation erneut suchen")).clicked() {
                                     self.agent_scan = Some(scan_agents(ctx));
                                 }
                             });
@@ -12389,19 +12429,19 @@ impl App {
                                                 if !on || st.agent_on.contains_key(d.key) {
                                                     st.agent_on.insert(d.key.to_string(), on);
                                                 }
-                                                if ui.button("Terminal").on_hover_text("Im Terminal starten (klassische Oberfläche)").clicked() {
+                                                if ui.button(crate::i18n::tr("Terminal")).on_hover_text(crate::i18n::tr("Im Terminal starten (klassische Oberfläche)")).clicked() {
                                                     ai_act.push(Act::Terminal(Some(f.2.clone()), self.seen_cwd.clone()));
                                                 }
-                                                if ui.add_enabled(on, egui::Button::new(egui::RichText::new("Chat starten").strong())).clicked() {
+                                                if ui.add_enabled(on, egui::Button::new(egui::RichText::new(crate::i18n::tr("Chat starten")).strong())).clicked() {
                                                     ai_act.push(Act::AiChat(self.seen_cwd.clone(), Some(format!("agent:{}", d.key)), false));
                                                 }
                                             }
                                             None => {
-                                                if ui.button("Website").clicked() {
+                                                if ui.button(crate::i18n::tr("Website")).clicked() {
                                                     let _ = open::that_detached(d.url);
                                                 }
                                                 let cmd = if cfg!(windows) { d.install_win } else { d.install_unix };
-                                                if ui.add(egui::Button::new(egui::RichText::new("Installieren").strong())).on_hover_text(format!("Führt in einem Terminal-Tab aus:\n{cmd}")).clicked() {
+                                                if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Installieren")).strong())).on_hover_text(format!("Führt in einem Terminal-Tab aus:\n{cmd}")).clicked() {
                                                     ai_act.push(Act::InstallAgent(d.key.to_string()));
                                                 }
                                             }
@@ -12413,8 +12453,8 @@ impl App {
 
                     });
                     settings_card(ui, th, "KI", |ui| {
-                        ui.label(egui::RichText::new("Eigene Modelle").size(14.5).strong());
-                        ui.label(egui::RichText::new("Anthropic-API oder OpenAI-kompatibel (LM Studio, Ollama, OpenAI, OpenRouter …). Schlüssel werden verschlüsselt gespeichert und nie exportiert.").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Eigene Modelle")).size(14.5).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Anthropic-API oder OpenAI-kompatibel (LM Studio, Ollama, OpenAI, OpenRouter …). Schlüssel werden verschlüsselt gespeichert und nie exportiert.")).size(12.0).color(th.sub));
                         // Liste: je Modell eine kompakte Zeile (alles gekürzt mit „…“); bearbeitet wird immer nur eines
                         let mut remove: Option<usize> = None;
                         let ok_col = crate::gitui::status_color(git::St::Added, &th);
@@ -12483,7 +12523,7 @@ impl App {
                                         });
                                     };
                                     row_ui(ui, "Name", &mut |ui| {
-                                        ui.add(egui::TextEdit::singleline(&mut p.name).hint_text("Name des Modells").desired_width(field_w).min_size(vec2(field_w, 28.0)).vertical_align(egui::Align::Center));
+                                        ui.add(egui::TextEdit::singleline(&mut p.name).hint_text(crate::i18n::tr("Name des Modells")).desired_width(field_w).min_size(vec2(field_w, 28.0)).vertical_align(egui::Align::Center));
                                     });
                                     let before = p.kind;
                                     row_ui(ui, "Schnittstelle", &mut |ui| {
@@ -12503,12 +12543,12 @@ impl App {
                                         self.model_list.remove(&id);
                                     }
                                     row_ui(ui, "Adresse (URL)", &mut |ui| {
-                                        ui.add(egui::TextEdit::singleline(&mut p.url).hint_text("https://… bzw. http://localhost:1234/v1").desired_width(field_w).min_size(vec2(field_w, 28.0)).vertical_align(egui::Align::Center));
+                                        ui.add(egui::TextEdit::singleline(&mut p.url).hint_text(crate::i18n::tr("https://… bzw. http://localhost:1234/v1")).desired_width(field_w).min_size(vec2(field_w, 28.0)).vertical_align(egui::Align::Center));
                                     });
                                     row_ui(ui, "Modell", &mut |ui| {
                                         let list_w = 150.0;
                                         let tw = (field_w - list_w - ui.spacing().item_spacing.x).max(100.0);
-                                        ui.add(egui::TextEdit::singleline(&mut p.model).hint_text("Modell-ID, z. B. qwen2.5-7b-instruct").desired_width(tw).min_size(vec2(tw, 28.0)).vertical_align(egui::Align::Center));
+                                        ui.add(egui::TextEdit::singleline(&mut p.model).hint_text(crate::i18n::tr("Modell-ID, z. B. qwen2.5-7b-instruct")).desired_width(tw).min_size(vec2(tw, 28.0)).vertical_align(egui::Align::Center));
                                         let mut items: Vec<(String, String, String)> = Vec::new();
                                         if p.kind == ai::Kind::Anthropic {
                                             items.extend(ai::CLAUDE_MODELS.iter().map(|m| (m.0.to_string(), m.1.to_string(), String::new())));
@@ -12526,9 +12566,9 @@ impl App {
                                     row_ui(ui, "API-Schlüssel", &mut |ui| {
                                         if self.key_edit.as_deref() == Some(id.as_str()) {
                                             let kw = (field_w - 190.0).max(120.0);
-                                            let r = ui.add(egui::TextEdit::singleline(&mut self.ai_key_input).password(true).hint_text("Schlüssel einfügen").desired_width(kw).min_size(vec2(kw, 28.0)).vertical_align(egui::Align::Center));
+                                            let r = ui.add(egui::TextEdit::singleline(&mut self.ai_key_input).password(true).hint_text(crate::i18n::tr("Schlüssel einfügen")).desired_width(kw).min_size(vec2(kw, 28.0)).vertical_align(egui::Align::Center));
                                             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                                            if (ui.button("Speichern").clicked() || enter) && !self.ai_key_input.trim().is_empty() {
+                                            if (ui.button(crate::i18n::tr("Speichern")).clicked() || enter) && !self.ai_key_input.trim().is_empty() {
                                                 match ai::save_key(&id, &self.ai_key_input) {
                                                     Ok(()) => {
                                                         self.ai_keys.insert(id.clone(), Some(self.ai_key_input.trim().to_string()));
@@ -12538,7 +12578,7 @@ impl App {
                                                     Err(e) => self.cfg_msg = Some((true, vec![e])),
                                                 }
                                             }
-                                            if ui.button("Abbrechen").clicked() {
+                                            if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                                                 self.ai_key_input.clear();
                                                 self.key_edit = None;
                                             }
@@ -12555,7 +12595,7 @@ impl App {
                                                 self.key_edit = Some(id.clone());
                                                 self.ai_key_input.clear();
                                             }
-                                            if has_key && ui.button("Entfernen").clicked() {
+                                            if has_key && ui.button(crate::i18n::tr("Entfernen")).clicked() {
                                                 ai::delete_key(&id);
                                                 self.ai_keys.insert(id.clone(), ai::key_for(p));
                                             }
@@ -12565,7 +12605,7 @@ impl App {
                                     ui.add_space(6.0);
                                     ui.horizontal(|ui| {
                                         let busy = self.model_test_rx.is_some();
-                                        if ui.add_enabled(!busy, egui::Button::new("Verbindung testen")).on_hover_text("Verbindung prüfen und verfügbare Modelle abrufen").clicked() {
+                                        if ui.add_enabled(!busy, egui::Button::new(crate::i18n::tr("Verbindung testen"))).on_hover_text(crate::i18n::tr("Verbindung prüfen und verfügbare Modelle abrufen")).clicked() {
                                             let cfg = ai::Cfg::from_profile(p, self.ai_keys.get(&id).cloned().flatten());
                                             let (tx, rx) = mpsc::channel();
                                             let (id2, c2) = (id.clone(), ctx.clone());
@@ -12580,11 +12620,11 @@ impl App {
                                         if busy {
                                             ui.spinner();
                                         }
-                                        if ui.add_enabled(missing.is_empty(), egui::Button::new(egui::RichText::new("Chat starten").strong())).on_disabled_hover_text(format!("Es fehlt: {}", missing.join(", "))).clicked() {
+                                        if ui.add_enabled(missing.is_empty(), egui::Button::new(egui::RichText::new(crate::i18n::tr("Chat starten")).strong())).on_disabled_hover_text(format!("Es fehlt: {}", missing.join(", "))).clicked() {
                                             ai_act.push(Act::AiChat(self.seen_cwd.clone(), Some(format!("model:{id}")), false));
                                         }
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if ui.button(egui::RichText::new("Löschen").color(th.danger)).on_hover_text("Profil und gespeicherten Schlüssel entfernen").clicked() {
+                                            if ui.button(egui::RichText::new(crate::i18n::tr("Löschen")).color(th.danger)).on_hover_text(crate::i18n::tr("Profil und gespeicherten Schlüssel entfernen")).clicked() {
                                                 remove = Some(i);
                                             }
                                         });
@@ -12618,7 +12658,7 @@ impl App {
                             if let Some(k) = ui::select_field(ui, &th, "preset", 220.0, cur, &items, Some(&self.new_model)) {
                                 self.new_model = k;
                             }
-                            if ui.add(egui::Button::new("+ Hinzufügen").min_size(vec2(0.0, 28.0))).clicked() {
+                            if ui.add(egui::Button::new(crate::i18n::tr("+ Hinzufügen")).min_size(vec2(0.0, 28.0))).clicked() {
                                 let pr = ai::PRESETS[self.new_model.min(ai::PRESETS.len() - 1)];
                                 let id = ai::ModelProfile::new_id(&st.ai_models);
                                 // gleicher Name wie ein vorhandenes Profil → Nummer anhängen
@@ -12638,8 +12678,8 @@ impl App {
 
                     });
                     settings_card(ui, th, "KI", |ui| {
-                        ui.label(egui::RichText::new("KI-Agent darf ohne Nachfrage (eigene Modelle)").size(14.5).strong());
-                        ui.label(egui::RichText::new("Nicht angehakte Aktionen erscheinen als Karte mit „Übernehmen“. Alles bleibt mit Strg+Z rückgängig zu machen.").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("KI-Agent darf ohne Nachfrage (eigene Modelle)")).size(14.5).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Nicht angehakte Aktionen erscheinen als Karte mit „Übernehmen“. Alles bleibt mit Strg+Z rückgängig zu machen.")).size(12.0).color(th.sub));
                         for (k, label) in ai::CATEGORIES {
                             let mut on = st.ai_auto.contains(*k);
                             let before = on;
@@ -12667,7 +12707,7 @@ impl App {
                             },
                         );
                         if st.ai_cli_full {
-                            ui.label(egui::RichText::new("Achtung: Agenten können damit beliebige Befehle ausführen.").size(12.0).color(th.danger));
+                            ui.label(egui::RichText::new(crate::i18n::tr("Achtung: Agenten können damit beliebige Befehle ausführen.")).size(12.0).color(th.danger));
                         }
                     });
                     }
@@ -12678,7 +12718,7 @@ impl App {
                     });
                     settings_card(ui, th, "Bildeditor-KI", |ui| crate::imgedit::models_settings_ui(ui, &th));
                     settings_card(ui, th, "Schnellleiste", |ui| {
-                        ui.label(egui::RichText::new("Am Griff ziehen zum Sortieren, Schalter zum Ein-/Ausblenden. Änderungen gelten sofort.").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Am Griff ziehen zum Sortieren, Schalter zum Ein-/Ausblenden. Änderungen gelten sofort.")).size(12.0).color(th.sub));
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let mut rects: Vec<Rect> = Vec::with_capacity(st.quickbar.len());
                         for i in 0..st.quickbar.len() {
@@ -12740,12 +12780,12 @@ impl App {
                             }
                         }
                         ui.add_space(6.0);
-                        if ui.button("Standard wiederherstellen").clicked() {
+                        if ui.button(crate::i18n::tr("Standard wiederherstellen")).clicked() {
                             st.quickbar = quickbar::defaults();
                         }
                     });
                     settings_card(ui, th, "Tastenkürzel", |ui| {
-                        ui.label(egui::RichText::new("Auf ein Kürzel klicken und die neue Tastenkombination drücken. Esc bricht ab, Entf entfernt das Kürzel.").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Auf ein Kürzel klicken und die neue Tastenkombination drücken. Esc bricht ab, Entf entfernt das Kürzel.")).size(12.0).color(th.sub));
                         let mut cat = "";
                         ui.spacing_mut().item_spacing.y = 2.0;
                         for c in keymap::CMDS {
@@ -12759,7 +12799,7 @@ impl App {
                                 ui.label(c.label);
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     let custom = self.keymap.custom.contains_key(c.id);
-                                    if custom && !c.fixed && ui.small_button("Standard").clicked() {
+                                    if custom && !c.fixed && ui.small_button(crate::i18n::tr("Standard")).clicked() {
                                         let def = Shortcut::parse(c.default);
                                         match def.and_then(|d| self.keymap.conflict(d, c.id)) {
                                             Some(other) => self.key_conflict = Some((c.id, def.unwrap(), other.id)),
@@ -12780,7 +12820,7 @@ impl App {
                                         .min_size(vec2(150.0, 22.0));
                                     let r = ui.add_enabled(!c.fixed, b);
                                     if c.fixed {
-                                        r.on_disabled_hover_text("Fest belegt (Windows-Standard)");
+                                        r.on_disabled_hover_text(crate::i18n::tr("Fest belegt (Windows-Standard)"));
                                     } else if r.clicked() {
                                         self.key_rec = if recording { None } else { Some(c.id) };
                                     }
@@ -12788,7 +12828,7 @@ impl App {
                             });
                         }
                         ui.add_space(6.0);
-                        if !self.keymap.custom.is_empty() && ui.button("Alle Tastenkürzel zurücksetzen").clicked() {
+                        if !self.keymap.custom.is_empty() && ui.button(crate::i18n::tr("Alle Tastenkürzel zurücksetzen")).clicked() {
                             self.keymap = Keymap::default();
                             self.keymap.save();
                         }
@@ -12800,10 +12840,10 @@ impl App {
                             "Export und Import",
                             "Darstellung, Themes, Tastenkürzel, Editoren, Terminal, Seitenleiste und Dateiansicht als JSON-Datei",
                             |ui| {
-                                if ui.button("Importieren …").clicked() {
+                                if ui.button(crate::i18n::tr("Importieren …")).clicked() {
                                     transfer = Some(false);
                                 }
-                                if ui.button("Exportieren …").clicked() {
+                                if ui.button(crate::i18n::tr("Exportieren …")).clicked() {
                                     transfer = Some(true);
                                 }
                             },
@@ -12811,15 +12851,15 @@ impl App {
                     });
                     settings_card(ui, th, "Plugins", |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            if !cfg!(target_os = "android") && ui.button("Plugin-Ordner öffnen").clicked() {
+                            if !cfg!(target_os = "android") && ui.button(crate::i18n::tr("Plugin-Ordner öffnen")).clicked() {
                                 let d = plugins::dir();
                                 let _ = fs::create_dir_all(&d);
                                 let _ = open::that_detached(&d);
                             }
-                            if ui.button("Neu laden").clicked() {
+                            if ui.button(crate::i18n::tr("Neu laden")).clicked() {
                                 plugin_act = Some(Act::PluginsReload);
                             }
-                            if !cfg!(target_os = "android") && ui.button("Beispiel-Plugin anlegen").on_hover_text("Legt „beispiel“ im Plugin-Ordner an – zum Ausprobieren und Abschauen").clicked() {
+                            if !cfg!(target_os = "android") && ui.button(crate::i18n::tr("Beispiel-Plugin anlegen")).on_hover_text(crate::i18n::tr("Legt „beispiel“ im Plugin-Ordner an – zum Ausprobieren und Abschauen")).clicked() {
                                 match plugins::create_example() {
                                     Ok(d) => {
                                         let _ = open::that_detached(&d);
@@ -12828,14 +12868,14 @@ impl App {
                                     Err(e) => plugin_err = Some(e.to_string()),
                                 }
                             }
-                            ui.hyperlink_to("Anleitung (Plugin-API)", "https://foldex.tssnt.dev/plugins.html");
+                            ui.hyperlink_to(crate::i18n::tr("Anleitung (Plugin-API)"), "https://foldex.tssnt.dev/plugins.html");
                         });
                         ui.label(egui::RichText::new(format!("Ordner: {}", plugins::dir().display())).size(12.0).color(th.sub));
                         if let Some(e) = &plugin_err {
                             ui.label(egui::RichText::new(e).color(th.danger));
                         }
                         if self.plugins.is_empty() {
-                            ui.label(egui::RichText::new("Noch keine Plugins installiert – unten im Katalog mit einem Klick hinzufügen, oder einen Ordner mit einer plugin.json in den Plugin-Ordner legen.").color(th.sub));
+                            ui.label(egui::RichText::new(crate::i18n::tr("Noch keine Plugins installiert – unten im Katalog mit einem Klick hinzufügen, oder einen Ordner mit einer plugin.json in den Plugin-Ordner legen.")).color(th.sub));
                         }
                         let mut remove: Option<String> = None;
                         for pl in &self.plugins {
@@ -12865,10 +12905,10 @@ impl App {
                                         st.plugins_off.insert(pl.id.clone());
                                     }
                                 }
-                                if !cfg!(target_os = "android") && ui.small_button("Ordner").clicked() {
+                                if !cfg!(target_os = "android") && ui.small_button(crate::i18n::tr("Ordner")).clicked() {
                                     let _ = open::that_detached(&pl.dir);
                                 }
-                                if ui.small_button("Entfernen").clicked() {
+                                if ui.small_button(crate::i18n::tr("Entfernen")).clicked() {
                                     remove = Some(pl.id.clone());
                                 }
                             });
@@ -12882,13 +12922,13 @@ impl App {
                         // ── Katalog: Plugins aus dem Foldex-Repository ──
                         ui.add_space(14.0);
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new("Katalog").size(15.0).strong());
-                            if ui.small_button("Aktualisieren").clicked() {
+                            ui.label(egui::RichText::new(crate::i18n::tr("Katalog")).size(15.0).strong());
+                            if ui.small_button(crate::i18n::tr("Aktualisieren")).clicked() {
                                 let c = ui.ctx().clone();
                                 plugins::load_catalog(move || c.request_repaint());
                             }
                         });
-                        ui.label(egui::RichText::new("Plugins aus dem Foldex-Repository auf GitHub – mit einem Klick installieren und wieder entfernen.").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Plugins aus dem Foldex-Repository auf GitHub – mit einem Klick installieren und wieder entfernen.")).size(12.0).color(th.sub));
                         ui.add_space(6.0);
                         if let Some((ok, m)) = plugins::message() {
                             ui.label(egui::RichText::new(m).size(12.0).color(if ok { th.accent } else { th.danger }));
@@ -12901,7 +12941,7 @@ impl App {
                             plugins::Catalog::Loading => {
                                 ui.horizontal(|ui| {
                                     ui.spinner();
-                                    ui.label(egui::RichText::new("Katalog wird geladen …").color(th.sub));
+                                    ui.label(egui::RichText::new(crate::i18n::tr("Katalog wird geladen …")).color(th.sub));
                                 });
                             }
                             plugins::Catalog::Failed(e) => {
@@ -12923,13 +12963,13 @@ impl App {
                                         if busy {
                                             ui.spinner();
                                         } else if installed {
-                                            if ui.add(egui::Button::new("Entfernen").min_size(vec2(96.0, 30.0))).clicked() {
+                                            if ui.add(egui::Button::new(crate::i18n::tr("Entfernen")).min_size(vec2(96.0, 30.0))).clicked() {
                                                 match plugins::uninstall(&e.id) {
                                                     Ok(()) => plugin_act = Some(Act::PluginsReload),
                                                     Err(x) => plugin_err = Some(x),
                                                 }
                                             }
-                                        } else if ui.add_enabled(e.supported(), egui::Button::new(egui::RichText::new("Installieren").color(Color32::WHITE)).fill(th.accent).min_size(vec2(96.0, 30.0))).clicked() {
+                                        } else if ui.add_enabled(e.supported(), egui::Button::new(egui::RichText::new(crate::i18n::tr("Installieren")).color(Color32::WHITE)).fill(th.accent).min_size(vec2(96.0, 30.0))).clicked() {
                                             let c = ui.ctx().clone();
                                             plugins::install(e.clone(), move || c.request_repaint());
                                         }
@@ -12957,7 +12997,7 @@ impl App {
                             });
                         }
                         let sizes = SIZES.lock().unwrap().clone();
-                        ui.label(egui::RichText::new("Entfernt Foldex vollständig von diesem PC – mit allem, was Foldex angelegt hat:").color(th.text));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Entfernt Foldex vollständig von diesem PC – mit allem, was Foldex angelegt hat:")).color(th.text));
                         ui.add_space(6.0);
                         let items = uninstall::items();
                         // „Einstellungen“ enthält die übrigen Ordner – deren Größe nicht doppelt zählen
@@ -12975,9 +13015,9 @@ impl App {
                             ui.label(egui::RichText::new(format!("Zusammen etwa {}", human(s[3] + s.get(4).copied().unwrap_or(0)))).strong());
                         }
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new("Deine eigenen Dateien und deine Daten in der Cloud bleiben unangetastet.").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Deine eigenen Dateien und deine Daten in der Cloud bleiben unangetastet.")).size(12.0).color(th.sub));
                         ui.add_space(10.0);
-                        if ui.add(egui::Button::new(egui::RichText::new("Foldex deinstallieren …").color(Color32::WHITE).strong()).fill(th.danger).min_size(vec2(0.0, 34.0))).clicked() {
+                        if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Foldex deinstallieren …")).color(Color32::WHITE).strong()).fill(th.danger).min_size(vec2(0.0, 34.0))).clicked() {
                             uninstall_ask = true;
                         }
                     });
@@ -13061,7 +13101,7 @@ impl App {
         let Some((id, sc, other)) = self.key_conflict else { return };
         let label = |id: &str| keymap::cmd(id).map_or(id.to_string(), |c| c.label.to_string());
         let mut decision = None;
-        egui::Window::new("Tastenkürzel bereits belegt")
+        egui::Window::new(crate::i18n::tr("Tastenkürzel bereits belegt"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -13072,10 +13112,10 @@ impl App {
                 ui.label(format!("Ersetzen: „{}“ bekommt das Kürzel, „{}“ hat danach keines mehr.", label(id), label(other)));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Ersetzen").clicked() {
+                    if ui.button(crate::i18n::tr("Ersetzen")).clicked() {
                         decision = Some(true);
                     }
-                    if ui.button("Abbrechen").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.button(crate::i18n::tr("Abbrechen")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         decision = Some(false);
                     }
                 });
@@ -13173,7 +13213,7 @@ impl App {
                     ui.set_width(w);
                     let te = ui.add(
                         egui::TextEdit::singleline(&mut pal.query)
-                            .hint_text("Befehl oder Ordner suchen …")
+                            .hint_text(crate::i18n::tr("Befehl oder Ordner suchen …"))
                             .desired_width(f32::INFINITY)
                             .margin(Margin::symmetric(10.0, 8.0))
                             .font(FontId::proportional(15.0)),
@@ -13212,7 +13252,7 @@ impl App {
                         }
                     });
                     if hits.is_empty() {
-                        ui.label(egui::RichText::new("Keine Treffer").color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("Keine Treffer")).color(th.sub));
                     }
                 });
             });
@@ -13238,7 +13278,7 @@ impl App {
         let mut open = true;
         let mut close = false;
         let mut apply = false;
-        egui::Window::new("Auswahl nach Regeln")
+        egui::Window::new(crate::i18n::tr("Auswahl nach Regeln"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
@@ -13246,7 +13286,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_width(420.0);
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.label(egui::RichText::new("Welche Dateien sollen ausgewählt werden?").size(12.5).color(self.th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Welche Dateien sollen ausgewählt werden?")).size(12.5).color(self.th.sub));
                 egui::ComboBox::from_id_salt("rule_kind").selected_text(w.kind.label()).width(ui.available_width()).show_ui(ui, |ui| {
                     for k in tools::RuleKind::ALL {
                         ui.selectable_value(&mut w.kind, k, k.label());
@@ -13276,7 +13316,7 @@ impl App {
                     if ui.add(primary_button(&self.th, "Auswählen")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                         apply = true;
                     }
-                    if ui.add(egui::Button::new("Schließen").min_size(vec2(96.0, 30.0))).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.add(egui::Button::new(crate::i18n::tr("Schließen")).min_size(vec2(96.0, 30.0))).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         close = true;
                     }
                 });
@@ -13331,7 +13371,7 @@ impl App {
         let mut open = true;
         let mut start = false;
         let mut trash: Option<Vec<PathBuf>> = None;
-        egui::Window::new("Werkzeuge")
+        egui::Window::new(crate::i18n::tr("Werkzeuge"))
             .collapsible(false)
             .resizable(true)
             .open(&mut open)
@@ -13360,7 +13400,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(label);
                         ui.add(egui::TextEdit::singleline(v).desired_width(ui.available_width() - 110.0));
-                        if ui.button("Wählen …").clicked() {
+                        if ui.button(crate::i18n::tr("Wählen …")).clicked() {
                             if let Some(d) = rfd::FileDialog::new().set_directory(v.as_str()).pick_folder() {
                                 *v = d.display().to_string();
                             }
@@ -13371,12 +13411,12 @@ impl App {
                     ToolTab::Compare => {
                         path_row(ui, "Links: ", &mut w.a);
                         path_row(ui, "Rechts:", &mut w.b);
-                        ui.checkbox(&mut w.content, "Inhalt vergleichen (langsamer, statt Größe + Änderungszeit)");
+                        ui.checkbox(&mut w.content, crate::i18n::tr("Inhalt vergleichen (langsamer, statt Größe + Änderungszeit)"));
                     }
                     ToolTab::Dups => {
                         path_row(ui, "Ordner:", &mut w.a);
                         ui.horizontal(|ui| {
-                            ui.label("Nur Dateien ab");
+                            ui.label(crate::i18n::tr("Nur Dateien ab"));
                             ui.add(egui::TextEdit::singleline(&mut w.min_size).desired_width(80.0));
                         });
                     }
@@ -13387,12 +13427,12 @@ impl App {
                         Some(t) => {
                             ui.spinner();
                             ui.label(format!("{} … {} Dateien geprüft", t.label, t.progress.load(Relaxed)));
-                            if ui.button("Abbrechen").clicked() {
+                            if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                                 t.cancel.store(true, Relaxed);
                             }
                         }
                         None => {
-                            if ui.button(egui::RichText::new("Starten").strong()).clicked() {
+                            if ui.button(egui::RichText::new(crate::i18n::tr("Starten")).strong()).clicked() {
                                 start = true;
                             }
                         }
@@ -13412,7 +13452,7 @@ impl App {
                         });
                         ui.label(format!("{l} nur links · {r} nur rechts · {d} unterschiedlich"));
                         if v.is_empty() {
-                            ui.label(egui::RichText::new("Beide Ordner sind gleich.").color(th.sub));
+                            ui.label(egui::RichText::new(crate::i18n::tr("Beide Ordner sind gleich.")).color(th.sub));
                         }
                         let a = PathBuf::from(&w.a);
                         let b = PathBuf::from(&w.b);
@@ -13440,7 +13480,7 @@ impl App {
                         let waste: u64 = groups.iter().map(|g| g.size * (g.files.len() as u64 - 1)).sum();
                         ui.horizontal(|ui| {
                             ui.label(format!("{} Gruppen · {} belegt durch Kopien", groups.len(), human(waste)));
-                            if ui.button("Alle Kopien markieren").on_hover_text("Je Gruppe bleibt die erste Datei erhalten").clicked() {
+                            if ui.button(crate::i18n::tr("Alle Kopien markieren")).on_hover_text(crate::i18n::tr("Je Gruppe bleibt die erste Datei erhalten")).clicked() {
                                 w.marked = groups.iter().flat_map(|g| g.files.iter().skip(1).cloned()).collect();
                             }
                             let n = w.marked.len();
@@ -13701,7 +13741,7 @@ impl App {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             decision = Some(false);
         }
-        egui::Window::new("Einstellungen importieren")
+        egui::Window::new(crate::i18n::tr("Einstellungen importieren"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -13716,7 +13756,7 @@ impl App {
                 );
                 ui.add_space(8.0);
                 if changes.is_empty() {
-                    ui.label("Die Datei enthält keine Änderungen gegenüber deinen aktuellen Einstellungen.");
+                    ui.label(crate::i18n::tr("Die Datei enthält keine Änderungen gegenüber deinen aktuellen Einstellungen."));
                 } else {
                     ui.label(egui::RichText::new(format!("{} Änderung(en):", changes.len())).strong());
                     egui::ScrollArea::vertical().id_salt("imp_changes").max_height(220.0).show(ui, |ui| {
@@ -13740,10 +13780,10 @@ impl App {
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!changes.is_empty(), egui::Button::new("Importieren")).clicked() {
+                    if ui.add_enabled(!changes.is_empty(), egui::Button::new(crate::i18n::tr("Importieren"))).clicked() {
                         decision = Some(true);
                     }
-                    if ui.button("Abbrechen").clicked() {
+                    if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                         decision = Some(false);
                     }
                 });
@@ -14189,6 +14229,15 @@ impl eframe::App for App {
                 self.long_buzzed = true;
             } else if !down {
                 self.long_buzzed = false;
+            }
+            // Dunkelmodus des Systems folgen (Foldex wird dafür nicht mehr neu gestartet, siehe configChanges)
+            if self.st.theme == 0 {
+                ctx.request_repaint_after(Duration::from_secs(2));
+                if let Some(night) = android::night_mode_changed(ctx.style().visuals.dark_mode) {
+                    let _ = night;
+                    theme_pref(ctx, 0);
+                    ctx.request_repaint();
+                }
             }
             // Tippen neben der offenen Seitenleiste schließt sie (Handy)
             if self.side_visible && narrow(ctx) {

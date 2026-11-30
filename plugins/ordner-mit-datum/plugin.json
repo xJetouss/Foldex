@@ -1,0 +1,28 @@
+{
+  "name": "Folder with today's date",
+  "id": "ordner-mit-datum",
+  "version": "1.0",
+  "author": "Foldex",
+  "description": "Creates a new folder named after today's date (2026-11-29) in the current folder.",
+  "api": 1,
+  "commands": [
+    {
+      "id": "neu",
+      "title": "New folder with today's date",
+      "description": "Folder named YYYY-MM-DD",
+      "when": [
+        "background"
+      ],
+      "run": "datum.ps1",
+      "args": [
+        "{dir}"
+      ],
+      "unix": {
+        "run": "datum.sh"
+      },
+      "output": "status",
+      "refresh": true,
+      "icon": "folder"
+    }
+  ]
+}

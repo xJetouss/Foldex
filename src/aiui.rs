@@ -952,7 +952,7 @@ impl ChatView {
                 Some(Backend::Model(p)) => p.name.clone(),
                 _ => "Modell wählen".into(),
             };
-            let r = ui::cmd_btn(ui, th, None, &shown, true, true).on_hover_text("Welche KI antwortet (eigene Modelle aus Einstellungen → KI)");
+            let r = ui::cmd_btn(ui, th, None, &shown, true, true).on_hover_text(crate::i18n::tr("Welche KI antwortet (eigene Modelle aus Einstellungen → KI)"));
             let pid = ui.id().with("ed_backend");
             if r.clicked() {
                 ui.memory_mut(|m| m.toggle_popup(pid));
@@ -984,7 +984,7 @@ impl ChatView {
                     Some(e) if has_effort => format!("{} · {}", agent_model_label(&cur), e.1),
                     _ => agent_model_label(&cur),
                 };
-                let r = ui::cmd_btn(ui, th, None, &shown, !self.running(), true).on_hover_text("Modell und Denkaufwand des Agenten für dieses Gespräch");
+                let r = ui::cmd_btn(ui, th, None, &shown, !self.running(), true).on_hover_text(crate::i18n::tr("Modell und Denkaufwand des Agenten für dieses Gespräch"));
                 let pid = ui.id().with("ai_agent_model");
                 if r.clicked() {
                     self.model_edit = cur.clone();
@@ -1015,8 +1015,8 @@ impl ChatView {
                     ui::menu_sep(ui);
                     ui.horizontal(|ui| {
                         ui.add_space(8.0);
-                        ui.add(egui::TextEdit::singleline(&mut self.model_edit).hint_text("eigene Modell-ID").desired_width(160.0));
-                        if ui.button("Setzen").clicked() {
+                        ui.add(egui::TextEdit::singleline(&mut self.model_edit).hint_text(crate::i18n::tr("eigene Modell-ID")).desired_width(160.0));
+                        if ui.button(crate::i18n::tr("Setzen")).clicked() {
                             self.model = self.model_edit.trim().to_string();
                             out.push(AiOut::SetAgentModel(key.clone(), self.model.clone()));
                             ui.memory_mut(|mm| mm.close_popup());
@@ -1031,7 +1031,7 @@ impl ChatView {
                     Kind::Anthropic => format!("{} · {}", if name.is_empty() { "kein Modell" } else { &name }, ai::EFFORTS.iter().find(|e| e.0 == self.effort).map_or("Normal", |e| e.1)),
                     Kind::OpenAi => if name.is_empty() { "kein Modell".into() } else { name },
                 };
-                let r = ui::cmd_btn(ui, th, None, &shown, !self.running(), true).on_hover_text("Modell und Denkaufwand für dieses Gespräch");
+                let r = ui::cmd_btn(ui, th, None, &shown, !self.running(), true).on_hover_text(crate::i18n::tr("Modell und Denkaufwand für dieses Gespräch"));
                 let pid = ui.id().with("ai_model_tier");
                 if r.clicked() {
                     ui.memory_mut(|m| m.toggle_popup(pid));
@@ -1151,11 +1151,11 @@ impl ChatView {
             ui.horizontal(|ui| {
                 ui.add_space(6.0);
                 let label = if mode == Mode::Image { self.img_label() } else { self.label.clone() };
-                ui.checkbox(&mut self.hist_model_only, egui::RichText::new(format!("Nur {label}")).size(12.0)).on_hover_text("Nur Gespräche mit diesem Modell");
+                ui.checkbox(&mut self.hist_model_only, egui::RichText::new(format!("Nur {label}")).size(12.0)).on_hover_text(crate::i18n::tr("Nur Gespräche mit diesem Modell"));
             });
             ui.horizontal(|ui| {
                 ui.add_space(6.0);
-                ui.add(egui::TextEdit::singleline(&mut self.hist_query).hint_text("Suchen …").desired_width(w - 20.0));
+                ui.add(egui::TextEdit::singleline(&mut self.hist_query).hint_text(crate::i18n::tr("Suchen …")).desired_width(w - 20.0));
             });
             ui.add_space(4.0);
             let q = self.hist_query.to_lowercase();
@@ -1171,7 +1171,7 @@ impl ChatView {
                             if *id == c.id {
                                 let te = ui.add(egui::TextEdit::singleline(t).desired_width(w - 80.0));
                                 te.request_focus();
-                                if ui.small_button("OK").clicked() || (te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                                if ui.small_button(crate::i18n::tr("OK")).clicked() || (te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                                     renamed = Some((id.clone(), t.clone()));
                                 }
                                 return;
@@ -1261,7 +1261,7 @@ impl ChatView {
             self.img_model = choices.first().map(|c| c.1.clone());
         }
         let shown = self.img_model.as_ref().and_then(|m| choices.iter().find(|c| c.1 == *m)).map_or_else(|| "Bildmodell wählen".to_string(), |c| c.0.clone());
-        let r = ui::cmd_btn(ui, th, None, &shown, !self.running(), true).on_hover_text("Welches lokale Bildmodell malt (Einstellungen → Lokale Modelle → Bildmodelle)");
+        let r = ui::cmd_btn(ui, th, None, &shown, !self.running(), true).on_hover_text(crate::i18n::tr("Welches lokale Bildmodell malt (Einstellungen → Lokale Modelle → Bildmodelle)"));
         let pid = ui.id().with("img_backend");
         if r.clicked() {
             ui.memory_mut(|m| m.toggle_popup(pid));
@@ -1270,7 +1270,7 @@ impl ChatView {
             ui.set_min_width(300.0);
             ui::menu_label(ui, "Bildmodelle");
             if choices.is_empty() {
-                ui.label(egui::RichText::new("Noch keins installiert").size(12.0).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Noch keins installiert")).size(12.0).color(th.sub));
             }
             for (name, c, kind, _) in &choices {
                 if ui::menu_entry(ui, Some(Ic::Spark), name, kind, true, self.img_model.as_ref() == Some(c)) {
@@ -1422,10 +1422,10 @@ impl ChatView {
         }
         if crate::localllm::image_choices().is_empty() {
             centered_card(ui, th, |ui| {
-                ui.label(egui::RichText::new("Noch kein Bildmodell").size(16.0).strong());
-                ui.label(egui::RichText::new("Bilder entstehen lokal auf diesem PC. Erst ein Bildmodell laden – z. B. SD-Turbo (2 GB, sehr schnell) oder FLUX/Z-Image für beste Qualität.").color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Noch kein Bildmodell")).size(16.0).strong());
+                ui.label(egui::RichText::new(crate::i18n::tr("Bilder entstehen lokal auf diesem PC. Erst ein Bildmodell laden – z. B. SD-Turbo (2 GB, sehr schnell) oder FLUX/Z-Image für beste Qualität.")).color(th.sub));
                 ui.add_space(6.0);
-                if ui.button("Einstellungen → Lokale Modelle").clicked() {
+                if ui.button(crate::i18n::tr("Einstellungen → Lokale Modelle")).clicked() {
                     out.push(AiOut::OpenSettings);
                 }
             });
@@ -1448,7 +1448,7 @@ impl ChatView {
                 ui.vertical_centered(|ui| {
                     avatar(ui, th, 44.0);
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new("Was soll ich malen?").size(20.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Was soll ich malen?")).size(20.0).strong());
                     ui.add(egui::Label::new(egui::RichText::new(format!("Beschreibe das Bild – es entsteht lokal und wird in {} gespeichert. Englisch klappt meist am besten.", env.cwd.display())).size(13.0).color(th.sub)).wrap());
                     ui.add_space(14.0);
                     for c in ["a cozy cabin in snowy mountains at dusk, warm light, photo", "cute robot reading a book in a library, pixar style", "minimalist logo of a fox, flat vector, orange"] {
@@ -1519,7 +1519,7 @@ impl ChatView {
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(chips), |ui| {
             egui::ScrollArea::horizontal().id_salt("img_styles").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(egui::RichText::new("Stil").size(12.0).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Stil")).size(12.0).color(th.sub));
                 for (i, (name, add, _)) in STYLES.iter().enumerate() {
                     let on = self.img_style == Some(i);
                     let b = egui::Button::new(egui::RichText::new(*name).size(12.0).color(if on { th.on_accent() } else { th.text })).fill(if on { th.accent } else { th.field }).stroke(Stroke::new(1.0, if on { th.accent } else { th.line })).rounding(Rounding::same(11.0));
@@ -1556,7 +1556,7 @@ impl ChatView {
                         if let Some((p, _)) = &self.img_job {
                             ui.painter().circle_filled(r.center(), 18.0, if resp.hovered() { th.danger } else { th.danger.gamma_multiply(0.85) });
                             ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(11.0, 11.0)), 2.0, Color32::WHITE);
-                            if resp.on_hover_text("Abbrechen").clicked() {
+                            if resp.on_hover_text(crate::i18n::tr("Abbrechen")).clicked() {
                                 p.cancel();
                             }
                         } else {
@@ -1636,14 +1636,14 @@ impl ChatView {
         let Some(backend) = backend else {
             centered_card(ui, th, |ui| {
                 if self.editor {
-                    ui.label(egui::RichText::new("Kein Modell für die Explorer-KI").size(16.0).strong());
-                    ui.label(egui::RichText::new("Die Explorer-KI braucht ein eigenes Modell (Anthropic-API, LM Studio, OpenAI-kompatibel …) – oben auswählen oder in den Einstellungen anlegen.").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Kein Modell für die Explorer-KI")).size(16.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Die Explorer-KI braucht ein eigenes Modell (Anthropic-API, LM Studio, OpenAI-kompatibel …) – oben auswählen oder in den Einstellungen anlegen.")).color(th.sub));
                 } else {
-                    ui.label(egui::RichText::new("Diese KI ist nicht verfügbar").size(16.0).strong());
-                    ui.label(egui::RichText::new("Der Agent ist ausgeschaltet oder nicht installiert bzw. das Modell wurde gelöscht. In den Einstellungen → KI lässt sich das ändern.").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Diese KI ist nicht verfügbar")).size(16.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Der Agent ist ausgeschaltet oder nicht installiert bzw. das Modell wurde gelöscht. In den Einstellungen → KI lässt sich das ändern.")).color(th.sub));
                 }
                 ui.add_space(6.0);
-                if ui.button("Einstellungen → KI").clicked() {
+                if ui.button(crate::i18n::tr("Einstellungen → KI")).clicked() {
                     out.push(AiOut::OpenSettings);
                 }
             });
@@ -1655,17 +1655,17 @@ impl ChatView {
                 centered_card(ui, th, |ui| {
                     ui.label(egui::RichText::new(format!("{} verbinden", p.name)).size(17.0).strong());
                     ui.add_space(2.0);
-                    ui.label(egui::RichText::new("Füge deinen API-Schlüssel ein. Er wird verschlüsselt und an dein Benutzerkonto gebunden gespeichert und nie exportiert.").size(12.5).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Füge deinen API-Schlüssel ein. Er wird verschlüsselt und an dein Benutzerkonto gebunden gespeichert und nie exportiert.")).size(12.5).color(th.sub));
                     ui.add_space(12.0);
                     let w = ui.available_width();
-                    let field = ui.add(egui::TextEdit::singleline(&mut self.key_input).password(true).hint_text("Schlüssel einfügen (z. B. sk-…)").desired_width(w).margin(egui::Margin::symmetric(10.0, 8.0)));
+                    let field = ui.add(egui::TextEdit::singleline(&mut self.key_input).password(true).hint_text(crate::i18n::tr("Schlüssel einfügen (z. B. sk-…)")).desired_width(w).margin(egui::Margin::symmetric(10.0, 8.0)));
                     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     ui.add_space(10.0);
                     let ready = !self.key_input.trim().is_empty();
                     let mut save = enter && ready;
                     ui.horizontal(|ui| {
                         let txt = th.on_accent();
-                        let b = egui::Button::new(egui::RichText::new("Speichern").strong().color(if ready { txt } else { th.sub })).fill(if ready { th.accent } else { th.field }).min_size(egui::vec2(110.0, 32.0)).rounding(8.0);
+                        let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Speichern")).strong().color(if ready { txt } else { th.sub })).fill(if ready { th.accent } else { th.field }).min_size(egui::vec2(110.0, 32.0)).rounding(8.0);
                         if ui.add_enabled(ready, b).clicked() {
                             save = true;
                         }
@@ -1683,7 +1683,7 @@ impl ChatView {
                             None
                         };
                         if let Some(page) = page {
-                            if ui.add(egui::Button::new("Schlüssel erstellen …").min_size(egui::vec2(0.0, 32.0)).rounding(8.0)).on_hover_text(page).clicked() {
+                            if ui.add(egui::Button::new(crate::i18n::tr("Schlüssel erstellen …")).min_size(egui::vec2(0.0, 32.0)).rounding(8.0)).on_hover_text(page).clicked() {
                                 let _ = open::that_detached(page);
                             }
                         }
@@ -1701,8 +1701,8 @@ impl ChatView {
                     ui.separator();
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new("Ohne Schlüssel und ohne Internet:").size(12.5).color(th.sub));
-                        if ui.link(egui::RichText::new("lokales Modell verwenden").size(12.5)).clicked() {
+                        ui.label(egui::RichText::new(crate::i18n::tr("Ohne Schlüssel und ohne Internet:")).size(12.5).color(th.sub));
+                        if ui.link(egui::RichText::new(crate::i18n::tr("lokales Modell verwenden")).size(12.5)).clicked() {
                             out.push(AiOut::OpenSettings);
                         }
                     });
@@ -1722,7 +1722,7 @@ impl ChatView {
                         .color(th.sub),
                     );
                     ui.add_space(6.0);
-                    if ui.add_enabled(self.models_rx.is_none(), egui::Button::new("Verfügbare Modelle abrufen")).clicked() {
+                    if ui.add_enabled(self.models_rx.is_none(), egui::Button::new(crate::i18n::tr("Verfügbare Modelle abrufen"))).clicked() {
                         self.fetch_models(p, env, &ctx);
                     }
                     if self.models_rx.is_some() {
@@ -1730,13 +1730,13 @@ impl ChatView {
                     }
                     match &self.models {
                         Some(Ok(v)) if v.is_empty() => {
-                            ui.label("Keine Modelle geladen.");
+                            ui.label(crate::i18n::tr("Keine Modelle geladen."));
                         }
                         Some(Ok(v)) => {
                             for m in v {
                                 ui.horizontal(|ui| {
                                     ui.label(egui::RichText::new(m).monospace());
-                                    if ui.small_button("Verwenden").clicked() {
+                                    if ui.small_button(crate::i18n::tr("Verwenden")).clicked() {
                                         out.push(AiOut::SetProfileModel(p.id.clone(), m.clone()));
                                     }
                                 });
@@ -1768,7 +1768,7 @@ impl ChatView {
                 ui.vertical_centered(|ui| {
                     avatar(ui, th, 44.0);
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new("Wie kann ich helfen?").size(20.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Wie kann ich helfen?")).size(20.0).strong());
                     let sub = match (&backend, self.agent_mode) {
                         (Backend::Model(p), _) if self.plain => format!("{} beantwortet einfach deine Nachrichten – ohne Zugriff auf Explorer, Ordner oder Dateien.", p.name),
                         (Backend::Agent { name, .. }, _) if self.plain => format!("{name} beantwortet einfach deine Nachrichten – ohne Zugriff auf deine Ordner oder Dateien."),
@@ -1920,7 +1920,7 @@ impl ChatView {
                             }
                         }
                     });
-                    if ui.add(egui::Label::new(egui::RichText::new("Eigene Kurzbefehle bearbeiten …").size(12.0).color(th.accent)).sense(Sense::click())).on_hover_text("JSON-Datei mit Name, Beschreibung und Prompt; {text} steht für das, was hinter dem Befehl getippt wird").clicked() {
+                    if ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr("Eigene Kurzbefehle bearbeiten …")).size(12.0).color(th.accent)).sense(Sense::click())).on_hover_text(crate::i18n::tr("JSON-Datei mit Name, Beschreibung und Prompt; {text} steht für das, was hinter dem Befehl getippt wird")).clicked() {
                         out.push(AiOut::Preview(crate::skills::ensure_custom_file()));
                         self.input.clear();
                     }
@@ -1975,14 +1975,14 @@ impl ChatView {
                         if self.running() {
                             ui.painter().circle_filled(r.center(), 18.0, if resp.hovered() { th.danger } else { th.danger.gamma_multiply(0.85) });
                             ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(11.0, 11.0)), 2.0, Color32::WHITE);
-                            if resp.on_hover_text("Anhalten").clicked() {
+                            if resp.on_hover_text(crate::i18n::tr("Anhalten")).clicked() {
                                 self.cancel();
                             }
                         } else {
                             let on = can && !self.input.trim().is_empty();
                             ui.painter().circle_filled(r.center(), 18.0, if on { th.accent } else { th.line });
                             ui::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Ic::Up, if on { th.on_accent() } else { Color32::WHITE });
-                            if (resp.on_hover_text("Senden").clicked() || enter) && on {
+                            if (resp.on_hover_text(crate::i18n::tr("Senden")).clicked() || enter) && on {
                                 self.send(&backend, env, &ctx);
                             }
                         }
@@ -2156,7 +2156,7 @@ fn attach_chips(ui: &mut egui::Ui, th: &Theme, attach: &mut Vec<PathBuf>, thumbs
             if hot {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if xresp.on_hover_text("Entfernen").clicked() {
+            if xresp.on_hover_text(crate::i18n::tr("Entfernen")).clicked() {
                 remove = Some(i);
             }
             resp.on_hover_text(p.display().to_string());
@@ -2433,7 +2433,7 @@ fn code_block(ui: &mut egui::Ui, th: &Theme, lang: &str, code: &str, n: usize) {
                     }
                     ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 10.0, r.center().y), vec2(12.0, 12.0)), ic, th.sub);
                     ui.painter().galley(pos2(r.left() + 20.0, r.center().y - g.size().y / 2.0), g, th.sub);
-                    if resp.on_hover_text("Code in die Zwischenablage kopieren").clicked() {
+                    if resp.on_hover_text(crate::i18n::tr("Code in die Zwischenablage kopieren")).clicked() {
                         ui.ctx().copy_text(code.to_string());
                         let now = ui.input(|i| i.time);
                         ui.data_mut(|d| d.insert_temp(id, now));
@@ -2548,7 +2548,7 @@ fn call_card(ui: &mut egui::Ui, th: &Theme, c: &CallView, active: bool) -> Optio
                 } else if c.state == CallState::Running {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label(egui::RichText::new("wartet auf Ausgabe …").size(12.0).color(th.sub));
+                        ui.label(egui::RichText::new(crate::i18n::tr("wartet auf Ausgabe …")).size(12.0).color(th.sub));
                     });
                 }
             } else if let Some((t, err)) = &c.result {
@@ -2558,10 +2558,10 @@ fn call_card(ui: &mut egui::Ui, th: &Theme, c: &CallView, active: bool) -> Optio
             if c.state == CallState::Ask && active {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new("Übernehmen").color(th.on_accent()).strong()).fill(th.accent).rounding(Rounding::same(8.0))).clicked() {
+                    if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Übernehmen")).color(th.on_accent()).strong()).fill(th.accent).rounding(Rounding::same(8.0))).clicked() {
                         decision = Some(true);
                     }
-                    if ui.add(egui::Button::new("Ablehnen").rounding(Rounding::same(8.0))).clicked() {
+                    if ui.add(egui::Button::new(crate::i18n::tr("Ablehnen")).rounding(Rounding::same(8.0))).clicked() {
                         decision = Some(false);
                     }
                 });

@@ -410,6 +410,7 @@ pub fn btn(ui: &mut Ui, th: &Theme, e: E, tip: &str, enabled: bool) -> Response 
 
 /// Icon mit Beschriftung; `primary` = gefüllter Akzent-Knopf (z. B. Speichern)
 pub fn labeled(ui: &mut Ui, th: &Theme, e: E, label: &str, tip: &str, enabled: bool, primary: bool) -> Response {
+    let (label, tip) = (crate::i18n::tr(label), crate::i18n::tr(tip));
     let font = egui::FontId::proportional(13.5);
     let tw = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), th.text)).size().x;
     let (r, resp) = ui.allocate_exact_size(vec2(tw + 44.0, 30.0), if enabled { Sense::click() } else { Sense::hover() });

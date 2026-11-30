@@ -9,4 +9,4 @@ for f in "$@"; do
   esac
   cp "$f" "$ziel" && n=$((n+1))
 done
-echo "$n Kopie(n) mit Datum $d angelegt"
+echo "$n copy(ies) with date $d created"

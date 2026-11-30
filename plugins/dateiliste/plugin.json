@@ -1,0 +1,31 @@
+{
+  "name": "File list",
+  "id": "dateiliste",
+  "version": "1.0",
+  "author": "Foldex",
+  "description": "Saves a list of all files in the current folder (with size and date) as file-list.txt.",
+  "api": 1,
+  "commands": [
+    {
+      "id": "liste",
+      "title": "Save file list",
+      "description": "file-list.txt with name, size and date",
+      "when": [
+        "background",
+        "folder"
+      ],
+      "multiple": false,
+      "run": "liste.ps1",
+      "args": [
+        "{dir}",
+        "{file}"
+      ],
+      "unix": {
+        "run": "liste.sh"
+      },
+      "output": "status",
+      "refresh": true,
+      "icon": "file"
+    }
+  ]
+}

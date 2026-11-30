@@ -5,4 +5,4 @@ foreach ($f in $args) {
   $summe += $n
   "{0,8}  {1}" -f $n, (Split-Path $f -Leaf)
 }
-if ($args.Count -gt 1) { "{0,8}  zusammen" -f $summe }
+if ($args.Count -gt 1) { "{0,8}  total" -f $summe }

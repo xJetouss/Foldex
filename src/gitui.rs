@@ -431,23 +431,23 @@ impl GitView {
                 ui.label(egui::RichText::new(self.root.display().to_string()).size(12.5).color(th.sub));
                 ui.add_space(14.0);
                 card(ui, th, |ui| {
-                    ui.label(egui::RichText::new("Neues Repository erstellen").size(15.0).strong());
-                    ui.label(egui::RichText::new("Legt die Versionsverwaltung in diesem Ordner an (Branch „main“).").size(12.5).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Neues Repository erstellen")).size(15.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Legt die Versionsverwaltung in diesem Ordner an (Branch „main“).")).size(12.5).color(th.sub));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.label(".gitignore:");
+                        ui.label(crate::i18n::tr(".gitignore:"));
                         egui::ComboBox::from_id_salt("ignore_tpl").selected_text(git::IGNORE_TEMPLATES[self.ignore_tpl].0).show_ui(ui, |ui| {
                             for (i, (n, _)) in git::IGNORE_TEMPLATES.iter().enumerate() {
                                 ui.selectable_value(&mut self.ignore_tpl, i, *n);
                             }
                         });
                         if self.root.join(".gitignore").exists() {
-                            ui.label(egui::RichText::new("(vorhandene .gitignore bleibt unverändert)").size(12.0).color(th.sub));
+                            ui.label(egui::RichText::new(crate::i18n::tr("(vorhandene .gitignore bleibt unverändert)")).size(12.0).color(th.sub));
                         }
                     });
-                    ui.checkbox(&mut self.first_commit, "Ersten Commit mit allen Dateien des Ordners erstellen");
+                    ui.checkbox(&mut self.first_commit, crate::i18n::tr("Ersten Commit mit allen Dateien des Ordners erstellen"));
                     ui.add_space(4.0);
-                    if ui.add_enabled(!busy, egui::Button::new(egui::RichText::new("Repository erstellen").strong())).clicked() {
+                    if ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Repository erstellen")).strong())).clicked() {
                         let tpl = git::IGNORE_TEMPLATES[self.ignore_tpl].1;
                         let gi = self.root.join(".gitignore");
                         if !tpl.is_empty() && !gi.exists() {
@@ -465,10 +465,10 @@ impl GitView {
                 });
                 ui.add_space(10.0);
                 card(ui, th, |ui| {
-                    ui.label(egui::RichText::new("Repository klonen").size(15.0).strong());
-                    ui.label(egui::RichText::new("Lädt ein vorhandenes Repository in einen neuen Unterordner von diesem Ordner.").size(12.5).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Repository klonen")).size(15.0).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Lädt ein vorhandenes Repository in einen neuen Unterordner von diesem Ordner.")).size(12.5).color(th.sub));
                     ui.add_space(6.0);
-                    ui.add(egui::TextEdit::singleline(&mut self.clone_url).hint_text("https://github.com/name/projekt.git").desired_width(f32::INFINITY));
+                    ui.add(egui::TextEdit::singleline(&mut self.clone_url).hint_text(crate::i18n::tr("https://github.com/name/projekt.git")).desired_width(f32::INFINITY));
                     let target = clone_target(&self.clone_url);
                     if let Some(t) = &target {
                         let dest = self.root.join(t);
@@ -480,7 +480,7 @@ impl GitView {
                         );
                     }
                     let can = !busy && target.as_ref().is_some_and(|t| !self.root.join(t).exists());
-                    if ui.add_enabled(can, egui::Button::new(egui::RichText::new("Klonen").strong())).clicked() {
+                    if ui.add_enabled(can, egui::Button::new(egui::RichText::new(crate::i18n::tr("Klonen")).strong())).clicked() {
                         let t = target.unwrap();
                         self.after_root = Some(self.root.join(&t));
                         let root = self.root.clone();
@@ -548,9 +548,9 @@ impl GitView {
                 ui::menu_label(ui, "Neuer Branch (vom aktuellen Stand)");
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
-                    let te = ui.add(egui::TextEdit::singleline(&mut self.new_branch).hint_text("Name").desired_width(170.0));
+                    let te = ui.add(egui::TextEdit::singleline(&mut self.new_branch).hint_text(crate::i18n::tr("Name")).desired_width(170.0));
                     let ok = valid_branch(&self.new_branch);
-                    if ui.add_enabled(ok, egui::Button::new("Erstellen")).clicked() || (ok && te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                    if ui.add_enabled(ok, egui::Button::new(crate::i18n::tr("Erstellen"))).clicked() || (ok && te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                         let n = self.new_branch.trim().to_string();
                         self.exec("Branch erstellen", vec![vec!["switch".into(), "-c".into(), n]], &ctx);
                         self.new_branch.clear();
@@ -622,9 +622,9 @@ impl GitView {
                     }
                     ui.horizontal(|ui| {
                         ui.add_space(8.0);
-                        ui.add(egui::TextEdit::singleline(&mut self.remote_url).hint_text("https://github.com/name/projekt.git").desired_width(220.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.remote_url).hint_text(crate::i18n::tr("https://github.com/name/projekt.git")).desired_width(220.0));
                         let ok = !self.remote_url.trim().is_empty();
-                        if ui.add_enabled(ok, egui::Button::new("Speichern")).clicked() {
+                        if ui.add_enabled(ok, egui::Button::new(crate::i18n::tr("Speichern"))).clicked() {
                             let url = self.remote_url.trim().to_string();
                             let has = self.remotes.iter().any(|r| r.0 == "origin");
                             let cmd = if has {
@@ -647,16 +647,16 @@ impl GitView {
                         ui.memory_mut(|m| m.close_popup());
                     }
                 });
-                if ui::cmd_btn(ui, th, Some(Ic::Push), "Push", !busy, false).on_hover_text("Commits zum Server senden").clicked() {
+                if ui::cmd_btn(ui, th, Some(Ic::Push), "Push", !busy, false).on_hover_text(crate::i18n::tr("Commits zum Server senden")).clicked() {
                     self.push(&ctx);
                 }
-                if ui::cmd_btn(ui, th, Some(Ic::Download), "Pull", !busy, false).on_hover_text("Änderungen vom Server holen und zusammenführen").clicked() {
+                if ui::cmd_btn(ui, th, Some(Ic::Download), "Pull", !busy, false).on_hover_text(crate::i18n::tr("Änderungen vom Server holen und zusammenführen")).clicked() {
                     self.pull(&ctx);
                 }
                 if ui::cmd_btn(ui, th, Some(Ic::Refresh), "Fetch", !busy, false).clicked() {
                     self.fetch(&ctx);
                 }
-                if ui::cmd_btn(ui, th, Some(Ic::Open), "Ordner", true, false).on_hover_text("Repository im Explorer öffnen").clicked() {
+                if ui::cmd_btn(ui, th, Some(Ic::Open), "Ordner", true, false).on_hover_text(crate::i18n::tr("Repository im Explorer öffnen")).clicked() {
                     out = Some(GitOut::Reveal(self.root.clone()));
                 }
                 if let Some((label, _)) = &self.busy {
@@ -683,7 +683,7 @@ impl GitView {
             };
             ui.horizontal(|ui| {
                 banner(ui, th, conflicts > 0, &t);
-                if merging && ui.button("Merge abbrechen …").clicked() {
+                if merging && ui.button(crate::i18n::tr("Merge abbrechen …")).clicked() {
                     self.confirm = Some(Confirm::AbortMerge);
                 }
             });
@@ -708,7 +708,7 @@ impl GitView {
                 if self.err.is_none() {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Status wird geladen …");
+                        ui.label(crate::i18n::tr("Status wird geladen …"));
                     });
                 }
             });
@@ -732,7 +732,7 @@ impl GitView {
                 self.section(ui, th, &format!("Änderungen ({})", unstaged.len()), false, &unstaged, busy, &ctx, &mut out);
                 if s.changes.is_empty() {
                     ui.add_space(12.0);
-                    ui.label(egui::RichText::new("Keine Änderungen – der Arbeitsbereich ist sauber.").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Keine Änderungen – der Arbeitsbereich ist sauber.")).color(th.sub));
                 }
             });
             ui.add_space(6.0);
@@ -747,7 +747,7 @@ impl GitView {
                     }
                 }
                 if set.is_empty() {
-                    ui.label(egui::RichText::new("keine Änderungen").size(12.0).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("keine Änderungen")).size(12.0).color(th.sub));
                 }
             });
             // lange Nachrichten scrollen im Feld (senkrecht und für lange Zeilen waagerecht), statt das Layout zu sprengen
@@ -755,7 +755,7 @@ impl GitView {
                 egui::ScrollArea::both().id_salt("commit_msg").max_height(84.0).auto_shrink([false, true]).show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut self.msg)
-                            .hint_text("Commit-Nachricht (erste Zeile = Zusammenfassung)")
+                            .hint_text(crate::i18n::tr("Commit-Nachricht (erste Zeile = Zusammenfassung)"))
                             .frame(false)
                             .desired_rows(3)
                             .desired_width(ui.available_width().max(240.0)),
@@ -773,7 +773,7 @@ impl GitView {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let generating = self.ai_rx.is_some();
                 if ais.is_empty() {
-                    ui.label(egui::RichText::new("KI: kein Modell/Agent verfügbar").size(12.0).color(th.sub)).on_hover_text("Einstellungen → KI: ein Modell anlegen oder einen Agenten installieren");
+                    ui.label(egui::RichText::new(crate::i18n::tr("KI: kein Modell/Agent verfügbar")).size(12.0).color(th.sub)).on_hover_text(crate::i18n::tr("Einstellungen → KI: ein Modell anlegen oder einen Agenten installieren"));
                 } else {
                     let want = LAST_AI.lock().map(|g| g.clone()).unwrap_or_default();
                     let pick = ais.iter().find(|a| a.id() == want).unwrap_or(&ais[0]).clone();
@@ -785,7 +785,7 @@ impl GitView {
                     if generating {
                         ui.spinner();
                     }
-                    let r = ui::cmd_btn(ui, th, None, pick.name(), !generating, true).on_hover_text("KI-Anbieter für die Commit-Nachricht");
+                    let r = ui::cmd_btn(ui, th, None, pick.name(), !generating, true).on_hover_text(crate::i18n::tr("KI-Anbieter für die Commit-Nachricht"));
                     let pid = ui.id().with("commit_ai");
                     if r.clicked() {
                         ui.memory_mut(|m| m.toggle_popup(pid));
@@ -803,7 +803,7 @@ impl GitView {
                         }
                     });
                 }
-                if ui::cmd_btn(ui, th, Some(Ic::Docs), "Ohne KI", !set.is_empty(), false).on_hover_text("Nachricht aus der Liste der geänderten Dateien erzeugen").clicked() {
+                if ui::cmd_btn(ui, th, Some(Ic::Docs), "Ohne KI", !set.is_empty(), false).on_hover_text(crate::i18n::tr("Nachricht aus der Liste der geänderten Dateien erzeugen")).clicked() {
                     self.msg = git::plain_message(&set);
                 }
             });
@@ -833,7 +833,7 @@ impl GitView {
                     self.exec("Commit", cmds, &ctx);
                     self.msg.clear();
                 }
-                ui.label(egui::RichText::new("Strg+Enter").size(12.0).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Strg+Enter")).size(12.0).color(th.sub));
             });
         });
         let mut out_back = false;
@@ -841,12 +841,12 @@ impl GitView {
             match &self.sel.clone() {
                 None if set.is_empty() => {
                     ui.add_space(20.0);
-                    ui.label(egui::RichText::new("Keine Änderungen.").color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Keine Änderungen.")).color(th.sub));
                 }
                 None => {
                     // Übersicht: Dateien nach Art, darunter auf Wunsch der gesamte Diff
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Übersicht des Commits").strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Übersicht des Commits")).strong());
                         ui.label(egui::RichText::new(if any_staged { "gestagte Änderungen" } else { "alle Änderungen" }).size(12.0).color(th.sub));
                         let r = ui.add_enabled(self.all_rx.is_none(), egui::Button::new(if self.all_diff.is_empty() { "Gesamten Diff anzeigen" } else { "Diff neu laden" }).small());
                         if r.clicked() {
@@ -871,7 +871,7 @@ impl GitView {
                                     None => p.clone(),
                                 };
                                 let r = ui.add(egui::Label::new(egui::RichText::new(text).size(12.5).monospace()).sense(Sense::click()).truncate());
-                                if r.on_hover_text("Klicken für den Diff dieser Datei").clicked() {
+                                if r.on_hover_text(crate::i18n::tr("Klicken für den Diff dieser Datei")).clicked() {
                                     let staged = any_staged;
                                     self.sel = Some((p.clone(), staged));
                                     self.diff.clear();
@@ -893,7 +893,7 @@ impl GitView {
                         ui.label(egui::RichText::new(p).strong());
                         ui.label(egui::RichText::new(if *staged { "gestaged" } else { "Arbeitsbereich" }).size(12.0).color(th.sub));
                         let full = self.root.join(p);
-                        if full.is_file() && ui.small_button("Öffnen").clicked() {
+                        if full.is_file() && ui.small_button(crate::i18n::tr("Öffnen")).clicked() {
                             out = Some(GitOut::OpenFile(full));
                         }
                     });
@@ -919,7 +919,7 @@ impl GitView {
                 ui.spinner();
             } else if self.commits.is_empty() {
                 ui.add_space(12.0);
-                ui.label(egui::RichText::new("Noch keine Commits.").color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Noch keine Commits.")).color(th.sub));
             }
             let row_h = 44.0;
             let commits = self.commits.clone();
@@ -949,7 +949,7 @@ impl GitView {
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(right.shrink2(vec2(8.0, 6.0))), |ui| {
             if self.commit_sel.is_none() {
                 ui.add_space(20.0);
-                ui.label(egui::RichText::new("Commit links auswählen, um seine Änderungen zu sehen.").color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Commit links auswählen, um seine Änderungen zu sehen.")).color(th.sub));
             } else {
                 if self.commit_rx.is_some() {
                     ui.spinner();
@@ -969,14 +969,14 @@ impl GitView {
                 }
                 let paths: Vec<String> = list.iter().map(|c| c.path.clone()).collect();
                 if staged {
-                    if ui.add_enabled(!busy, egui::Button::new("Alle unstagen").small()).clicked() {
+                    if ui.add_enabled(!busy, egui::Button::new(crate::i18n::tr("Alle unstagen")).small()).clicked() {
                         self.exec("Unstage", vec![Self::args(&["restore", "--staged"], &paths)], ctx);
                     }
                 } else {
-                    if ui.add_enabled(!busy, egui::Button::new("Alle stagen").small()).clicked() {
+                    if ui.add_enabled(!busy, egui::Button::new(crate::i18n::tr("Alle stagen")).small()).clicked() {
                         self.exec("Stage", vec![Self::args(&["add", "-A"], &paths)], ctx);
                     }
-                    if ui.add_enabled(!busy, egui::Button::new("Alle verwerfen …").small()).clicked() {
+                    if ui.add_enabled(!busy, egui::Button::new(crate::i18n::tr("Alle verwerfen …")).small()).clicked() {
                         self.confirm = Some(Confirm::Discard(list.to_vec()));
                     }
                 }
@@ -1083,7 +1083,7 @@ impl GitView {
                     if ui.add(egui::Button::new(egui::RichText::new(action).color(th.danger))).clicked() {
                         decision = Some(true);
                     }
-                    if ui.button("Abbrechen").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    if ui.button(crate::i18n::tr("Abbrechen")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                         decision = Some(false);
                     }
                 });

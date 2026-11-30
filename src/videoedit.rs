@@ -311,9 +311,9 @@ impl VideoEditor {
             let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             ui.label(egui::RichText::new(name).size(15.0).strong());
             if self.modified {
-                ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text("Ungespeicherte Änderungen");
+                ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
             }
-            ui.label(egui::RichText::new(format!("{}  →  {}", hms(self.info.duration), hms(self.st.total() / self.st.speed as f64))).color(th.sub)).on_hover_text("Länge vorher → nachher");
+            ui.label(egui::RichText::new(format!("{}  →  {}", hms(self.info.duration), hms(self.st.total() / self.st.speed as f64))).color(th.sub)).on_hover_text(crate::i18n::tr("Länge vorher → nachher"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if edicons::btn(ui, th, E::Close, if self.modified { "Schließen – ungespeicherte Änderungen gehen verloren" } else { "Schließen" }, true).clicked() {
@@ -417,7 +417,7 @@ impl VideoEditor {
                 self.edit(|s| s.rotate = r);
             }
             if self.st.rotate != 0 {
-                ui.label(egui::RichText::new(format!("{}°", self.st.rotate)).color(th.accent)).on_hover_text("Wird beim Speichern angewendet");
+                ui.label(egui::RichText::new(format!("{}°", self.st.rotate)).color(th.accent)).on_hover_text(crate::i18n::tr("Wird beim Speichern angewendet"));
             }
         });
         ui.add_space(8.0);
@@ -426,7 +426,7 @@ impl VideoEditor {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             ui.add_enabled_ui(self.info.has_audio, |ui| {
-                ui.checkbox(&mut st.mute, "Stumm");
+                ui.checkbox(&mut st.mute, crate::i18n::tr("Stumm"));
                 ui.add_enabled(!st.mute, egui::Slider::new(&mut st.gain_db, -30.0..=20.0).suffix(" dB").text("Lautstärke"));
             });
             ui.add(egui::Slider::new(&mut st.speed, 0.25..=4.0).logarithmic(true).suffix("×").fixed_decimals(2).text("Tempo"));
@@ -442,7 +442,7 @@ impl VideoEditor {
             });
             let copy = st.copyable() && FORMATS.iter().any(|f| f.0 == crate::convert::ext_of(&self.path)) && self.format == crate::convert::ext_of(&self.path);
             ui.add_enabled(copy, egui::Checkbox::new(&mut self.fast, "Schnell"))
-                .on_hover_text("Ohne Neukodierung – in Sekunden fertig. Geschnitten wird am Schlüsselbild vor dem Anfang: Je nach Video beginnt das Ergebnis etwas (bis einige Sekunden) früher. Nur bei einem Abschnitt ohne weitere Änderungen.");
+                .on_hover_text(crate::i18n::tr("Ohne Neukodierung – in Sekunden fertig. Geschnitten wird am Schlüsselbild vor dem Anfang: Je nach Video beginnt das Ergebnis etwas (bis einige Sekunden) früher. Nur bei einem Abschnitt ohne weitere Änderungen."));
         });
         if st != self.st {
             if !self.fx_session {

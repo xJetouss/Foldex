@@ -159,7 +159,7 @@ pub fn window(ctx: &egui::Context, th: &Theme, o: &mut Opts) -> Option<bool> {
         .show(ctx, |ui| {
             ui.set_width(420.0);
             ui.spacing_mut().item_spacing.y = 8.0;
-            ui.label(egui::RichText::new("Größe").strong());
+            ui.label(egui::RichText::new(crate::i18n::tr("Größe")).strong());
             ui.horizontal_wrapped(|ui| {
                 for (r, l) in [
                     (Resize::Keep, "Unverändert"),
@@ -178,7 +178,7 @@ pub fn window(ctx: &egui::Context, th: &Theme, o: &mut Opts) -> Option<bool> {
                     }
                 }
             });
-            ui.label(egui::RichText::new("Format").strong());
+            ui.label(egui::RichText::new(crate::i18n::tr("Format")).strong());
             ui.horizontal_wrapped(|ui| {
                 for (f, l) in [("", "Wie Original"), ("jpg", "JPEG"), ("png", "PNG"), ("webp", "WebP"), ("bmp", "BMP"), ("tif", "TIFF"), ("ico", "ICO")] {
                     if ui.selectable_label(o.format == f, l).clicked() {
@@ -188,38 +188,38 @@ pub fn window(ctx: &egui::Context, th: &Theme, o: &mut Opts) -> Option<bool> {
             });
             if matches!(o.format.as_str(), "jpg") || (o.format.is_empty() && o.paths.iter().any(|p| matches!(crate::convert::ext_of(p).as_str(), "jpg" | "jpeg"))) {
                 ui.horizontal(|ui| {
-                    ui.label("JPEG-Qualität");
+                    ui.label(crate::i18n::tr("JPEG-Qualität"));
                     ui.add(egui::Slider::new(&mut o.quality, 40..=100));
                 });
             }
-            ui.label(egui::RichText::new("KI (lokal)").strong());
+            ui.label(egui::RichText::new(crate::i18n::tr("KI (lokal)")).strong());
             let ai = crate::localai::supported();
             ui.add_enabled_ui(ai, |ui| {
-                ui.checkbox(&mut o.remove_bg, "Hintergrund entfernen (transparentes PNG)");
+                ui.checkbox(&mut o.remove_bg, crate::i18n::tr("Hintergrund entfernen (transparentes PNG)"));
                 ui.horizontal(|ui| {
-                    ui.label("Hochskalieren");
+                    ui.label(crate::i18n::tr("Hochskalieren"));
                     for (f, l) in [(1, "Aus"), (2, "2×"), (4, "4×")] {
                         if ui.selectable_label(o.upscale == f, l).clicked() {
                             o.upscale = f;
                         }
                     }
                     if o.upscale > 1 {
-                        ui.checkbox(&mut o.drawing, "Zeichnung/Anime");
+                        ui.checkbox(&mut o.drawing, crate::i18n::tr("Zeichnung/Anime"));
                     }
                 });
             });
             if !ai {
-                ui.label(egui::RichText::new("Die KI-Schritte gibt es nur unter Windows (x64).").size(12.0).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Die KI-Schritte gibt es nur unter Windows (x64).")).size(12.0).color(th.sub));
             } else if o.remove_bg || o.upscale > 1 {
-                ui.label(egui::RichText::new("Fehlende Modelle werden beim ersten Mal automatisch geladen.").size(12.0).color(th.sub));
+                ui.label(egui::RichText::new(crate::i18n::tr("Fehlende Modelle werden beim ersten Mal automatisch geladen.")).size(12.0).color(th.sub));
             }
             ui.separator();
-            ui.checkbox(&mut o.subfolder, "In Unterordner „Bearbeitet“ speichern (sonst daneben mit „-bearbeitet“)");
+            ui.checkbox(&mut o.subfolder, crate::i18n::tr("In Unterordner „Bearbeitet“ speichern (sonst daneben mit „-bearbeitet“)"));
             ui.horizontal(|ui| {
-                if ui.add_enabled(!o.is_empty(), egui::Button::new(egui::RichText::new("Starten").strong().color(if th.dark { th.bg } else { egui::Color32::WHITE })).fill(th.accent).min_size(egui::vec2(96.0, 30.0))).clicked() {
+                if ui.add_enabled(!o.is_empty(), egui::Button::new(egui::RichText::new(crate::i18n::tr("Starten")).strong().color(if th.dark { th.bg } else { egui::Color32::WHITE })).fill(th.accent).min_size(egui::vec2(96.0, 30.0))).clicked() {
                     res = Some(true);
                 }
-                if ui.add(egui::Button::new("Abbrechen").min_size(egui::vec2(96.0, 30.0))).clicked() {
+                if ui.add(egui::Button::new(crate::i18n::tr("Abbrechen")).min_size(egui::vec2(96.0, 30.0))).clicked() {
                     res = Some(false);
                 }
                 if !o.is_empty() {

@@ -1,15 +1,15 @@
 {
-  "name": "Kopie mit Datum",
+  "name": "Copy with date",
   "id": "kopie-mit-datum",
   "version": "1.0",
   "author": "Foldex",
-  "description": "Legt neben jeder markierten Datei eine Kopie mit dem heutigen Datum im Namen an (bericht_2026-11-27.pdf).",
+  "description": "Puts a copy with today's date in the name next to each selected file (report_2026-11-29.pdf).",
   "api": 1,
   "commands": [
     {
       "id": "kopie",
-      "title": "Kopie mit Datum anlegen",
-      "description": "Kopie mit heutigem Datum im Namen",
+      "title": "Copy with date",
+      "description": "Copy with today's date in the name",
       "when": [
         "file"
       ],

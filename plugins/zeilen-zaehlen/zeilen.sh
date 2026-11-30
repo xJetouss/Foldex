@@ -4,4 +4,4 @@ for f in "$@"; do
   summe=$((summe + n))
   printf "%8s  %s\n" "$n" "$(basename "$f")"
 done
-[ $# -gt 1 ] && printf "%8s  zusammen\n" "$summe"
+[ $# -gt 1 ] && printf "%8s  total\n" "$summe"

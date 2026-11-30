@@ -1,15 +1,15 @@
 {
-  "name": "Ordner-Statistik",
+  "name": "Folder statistics",
   "id": "ordner-statistik",
   "version": "1.0",
   "author": "Foldex",
-  "description": "Welche Dateiarten im aktuellen Ordner (mit Unterordnern) wie oft vorkommen und wie groß alles zusammen ist.",
+  "description": "Which file types occur how often in the current folder (with subfolders) and how big it all is.",
   "api": 1,
   "commands": [
     {
       "id": "statistik",
-      "title": "Ordner-Statistik",
-      "description": "Dateiarten und Gesamtgröße",
+      "title": "Folder statistics",
+      "description": "File types and total size",
       "when": [
         "background",
         "folder"

@@ -131,10 +131,10 @@ fn color_for(ext: &str) -> Color32 {
 /// Deutsche Typbezeichnung wie in der Explorer-Spalte „Typ“.
 pub fn type_name(ext: &str, is_dir: bool) -> String {
     if is_dir {
-        return "Dateiordner".into();
+        return crate::i18n::tr("Dateiordner").into();
     }
     let t = match ext {
-        "" => return "Datei".into(),
+        "" => return crate::i18n::tr("Datei").into(),
         "txt" | "log" => "Textdokument",
         "md" => "Markdown-Datei",
         "pdf" => "PDF-Dokument",
@@ -158,9 +158,9 @@ pub fn type_name(ext: &str, is_dir: bool) -> String {
         "rs" => "Rust-Quelldatei",
         "json" => "JSON-Datei",
         "html" | "htm" => "HTML-Dokument",
-        _ => return format!("{}-Datei", ext.to_uppercase()),
+        _ => return if crate::i18n::english() { format!("{} file", ext.to_uppercase()) } else { format!("{}-Datei", ext.to_uppercase()) },
     };
-    t.into()
+    crate::i18n::tr(t).into()
 }
 
 impl Icons {

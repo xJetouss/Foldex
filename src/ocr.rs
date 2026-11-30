@@ -271,19 +271,19 @@ pub fn text_layer(ui: &mut egui::Ui, th: &Theme, id: egui::Id, r: Rect, words: &
         msg = Some("Text kopiert".to_string());
     }
     resp.context_menu(|ui| {
-        if ui.add_enabled(sel.range().is_some(), egui::Button::new("Markierten Text kopieren")).clicked() {
+        if ui.add_enabled(sel.range().is_some(), egui::Button::new(crate::i18n::tr("Markierten Text kopieren"))).clicked() {
             if let Some((a, b)) = sel.range() {
                 ui.ctx().copy_text(text_of(words, a, b));
                 msg = Some("Text kopiert".to_string());
             }
             ui.close_menu();
         }
-        if ui.button("Gesamten Text kopieren").clicked() {
+        if ui.button(crate::i18n::tr("Gesamten Text kopieren")).clicked() {
             ui.ctx().copy_text(all_text(words));
             msg = Some("Gesamter Text kopiert".to_string());
             ui.close_menu();
         }
-        if ui.button("Alles markieren").clicked() {
+        if ui.button(crate::i18n::tr("Alles markieren")).clicked() {
             *sel = Selection { anchor: Some(0), end: Some(words.len() - 1) };
             ui.close_menu();
         }

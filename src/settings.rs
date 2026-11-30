@@ -86,6 +86,8 @@ pub struct Settings {
     /// Dateiarten, die beim Öffnen in der Foldex-Vorschau erscheinen statt in einer anderen App
     /// (image, video, audio, pdf, text, archive, apk, office)
     pub preview_open: BTreeSet<String>,
+    /// Sprache der Oberfläche: „en“ (Standard) oder „de“
+    pub ui_lang: String,
 }
 
 /// Standard: auf dem Handy öffnet Foldex Bilder, Videos, Musik, PDF und Text selbst, am PC die Standard-App.
@@ -139,6 +141,7 @@ impl Default for Settings {
             density: 1,
             ui_font: String::new(),
             preview_open: default_preview_open(),
+            ui_lang: "en".into(),
         }
     }
 }
@@ -206,6 +209,7 @@ impl Settings {
                     "corners" => s.corners = v.trim().parse::<u8>().unwrap_or(1).min(2),
                     "density" => s.density = v.trim().parse::<u8>().unwrap_or(1).min(2),
                     "ui_font" => s.ui_font = v.trim().to_string(),
+                    "ui_lang" => s.ui_lang = if v.trim() == "de" { "de".into() } else { "en".into() },
                     "preview_open" => s.preview_open = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_string).collect(),
                     k if k.starts_with("agent_model.") => {
                         s.agent_model.insert(k["agent_model.".len()..].to_string(), v.trim().to_string());
@@ -291,14 +295,15 @@ impl Settings {
             extra.push_str(&format!("agent_model.{k}={}\n", one_line(v)));
         }
         extra.push_str(&format!(
-            "plugins_off={}\nui_zoom={}\naccent={}\ncorners={}\ndensity={}\nui_font={}\npreview_open={}\n",
+            "plugins_off={}\nui_zoom={}\naccent={}\ncorners={}\ndensity={}\nui_font={}\npreview_open={}\nui_lang={}\n",
             self.plugins_off.iter().cloned().collect::<Vec<_>>().join(","),
             self.ui_zoom,
             one_line(&self.accent),
             self.corners,
             self.density,
             one_line(&self.ui_font),
-            self.preview_open.iter().cloned().collect::<Vec<_>>().join(",")
+            self.preview_open.iter().cloned().collect::<Vec<_>>().join(","),
+            self.ui_lang
         ));
         extra.push_str(&format!(
             "ai_assist={}\nai_agent={}\nai_auto={}\nai_cli_full={}\nquickbar={}\nshow_preview={}\nterm_complete={}\nrestore_session={}\nicon_set={}\n",

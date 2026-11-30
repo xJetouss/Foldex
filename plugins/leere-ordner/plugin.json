@@ -1,0 +1,30 @@
+{
+  "name": "Empty folders",
+  "id": "leere-ordner",
+  "version": "1.0",
+  "author": "Foldex",
+  "description": "Finds empty folders in the current folder and all subfolders.",
+  "api": 1,
+  "commands": [
+    {
+      "id": "finden",
+      "title": "Find empty folders",
+      "description": "Lists empty subfolders",
+      "when": [
+        "background",
+        "folder"
+      ],
+      "multiple": false,
+      "run": "leer.ps1",
+      "args": [
+        "{dir}",
+        "{file}"
+      ],
+      "unix": {
+        "run": "leer.sh"
+      },
+      "output": "window",
+      "icon": "folder"
+    }
+  ]
+}

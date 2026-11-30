@@ -2,7 +2,7 @@
 # Bauen:  cd android && cargo apk build --release      (siehe tools/build-android.bat)
 [package]
 name = "foldex-android"
-version = "0.9.11"
+version = "0.9.12"
 edition = "2021"
 build = "../build.rs"
 publish = false
@@ -119,7 +119,7 @@ icon = "@mipmap/ic_launcher"
 theme = "@style/FoldexTheme"
 
 [package.metadata.android.application.activity]
-config_changes = "orientation|screenSize|screenLayout|keyboardHidden"
+config_changes = "orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|uiMode|density|fontScale|locale|layoutDirection|colorMode|mcc|mnc|fontWeightAdjustment|grammaticalGender"
 launch_mode = "singleTop"
 orientation = "unspecified"
 
@@ -137,6 +137,9 @@ name = "android.permission.INTERNET"
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.VIBRATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.SET_WALLPAPER"
 
 # Teilen: installierte Apps erkennen (Paket-Sichtbarkeit ab Android 11)
 [[package.metadata.android.queries.package]]

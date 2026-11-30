@@ -180,15 +180,15 @@ fn meta_info(p: &Path) -> Vec<(String, String)> {
     let mut v = Vec::new();
     if let Ok(m) = std::fs::metadata(p) {
         if m.is_file() {
-            v.push(("Größe".into(), human(m.len())));
+            v.push((crate::i18n::tr("Größe").into(), human(m.len())));
         }
         if let Ok(t) = m.modified() {
-            v.push(("Geändert".into(), chrono::DateTime::<chrono::Local>::from(t).format("%d.%m.%Y %H:%M").to_string()));
+            v.push((crate::i18n::tr("Geändert").into(), chrono::DateTime::<chrono::Local>::from(t).format("%d.%m.%Y %H:%M").to_string()));
         }
     }
     let e = convert::ext_of(p);
     if !e.is_empty() {
-        v.push(("Typ".into(), format!("{} (.{e})", convert::class_name(convert::class(&e)))));
+        v.push((crate::i18n::tr("Typ").into(), format!("{} (.{e})", crate::i18n::tr(convert::class_name(convert::class(&e))))));
     }
     v
 }
@@ -519,9 +519,9 @@ impl Preview {
         }
         ui.horizontal(|ui| {
             if let Some(e) = &self.edit {
-                ui.label(egui::RichText::new("Bearbeiten").size(13.0).strong());
+                ui.label(egui::RichText::new(crate::i18n::tr("Bearbeiten")).size(13.0).strong());
                 if modified {
-                    ui.label(egui::RichText::new("● geändert").size(12.0).color(th.accent));
+                    ui.label(egui::RichText::new(crate::i18n::tr("● geändert")).size(12.0).color(th.accent));
                 }
                 if let Some((l, c)) = self.code.caret {
                     ui.label(egui::RichText::new(format!("Z. {l}, Sp. {c}")).size(12.0).color(th.sub));
@@ -535,7 +535,7 @@ impl Preview {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.edit.is_some() {
-                    if cmd_btn(ui, th, Some(Ic::Check), "Speichern", modified, false).on_hover_text("Strg+S").clicked() {
+                    if cmd_btn(ui, th, Some(Ic::Check), "Speichern", modified, false).on_hover_text(crate::i18n::tr("Strg+S")).clicked() {
                         save = true;
                     }
                     let close = cmd_btn(ui, th, Some(Ic::Close), if modified { "Verwerfen" } else { "Fertig" }, true, false);
@@ -552,7 +552,7 @@ impl Preview {
                         ui.set_min_width(260.0);
                         let defs = self.code.definitions();
                         if defs.is_empty() {
-                            ui.label(egui::RichText::new("Keine Definitionen erkannt").color(th.sub));
+                            ui.label(egui::RichText::new(crate::i18n::tr("Keine Definitionen erkannt")).color(th.sub));
                         }
                         egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                             for s in defs {
@@ -569,11 +569,11 @@ impl Preview {
                         });
                     });
                 } else {
-                    if cmd_btn(ui, th, Some(Ic::Copy), "Kopieren", true, false).on_hover_text("Ganzen Text kopieren – oder Text markieren und Strg+C").clicked() {
+                    if cmd_btn(ui, th, Some(Ic::Copy), "Kopieren", true, false).on_hover_text(crate::i18n::tr("Ganzen Text kopieren – oder Text markieren und Strg+C")).clicked() {
                         ctx.copy_text(t.clone());
                         set_note(&self.note, "Text kopiert");
                     }
-                    if self.big && cmd_btn(ui, th, Some(Ic::Rename), "Bearbeiten", true, false).on_hover_text("Text hier bearbeiten – mit Vorschlägen beim Schreiben").clicked() {
+                    if self.big && cmd_btn(ui, th, Some(Ic::Rename), "Bearbeiten", true, false).on_hover_text(crate::i18n::tr("Text hier bearbeiten – mit Vorschlägen beim Schreiben")).clicked() {
                         start = true;
                     }
                 }
@@ -608,7 +608,7 @@ impl Preview {
             self.code.show(ui, th, &mut s, false, &ext, self.hl.as_ref(), size);
         }
         if truncated && self.edit.is_none() {
-            ui.label(egui::RichText::new("Nur die ersten 256 KB werden angezeigt.").size(11.5).color(th.sub));
+            ui.label(egui::RichText::new(crate::i18n::tr("Nur die ersten 256 KB werden angezeigt.")).size(11.5).color(th.sub));
         }
         if start {
             match open_edit(p, &ctx) {
@@ -866,8 +866,8 @@ impl Preview {
             let Some(p) = self.target.clone() else {
                 ui.add_space(30.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(egui::RichText::new("Keine Auswahl").size(15.0).color(th.sub));
-                    ui.label(egui::RichText::new("Eine Datei auswählen, um sie hier anzusehen.").size(12.5).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Keine Auswahl")).size(15.0).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Eine Datei auswählen, um sie hier anzusehen.")).size(12.5).color(th.sub));
                 });
                 return;
             };
@@ -930,17 +930,17 @@ impl Preview {
                                     Err(e) => set_note(&self.note, &e),
                                 }
                             }
-                            if self.big && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Rename), "Bearbeiten", true, false).on_hover_text("Bildeditor: Werkzeuge, Anpassungen, Filter").clicked() {
+                            if self.big && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Rename), "Bearbeiten", true, false).on_hover_text(crate::i18n::tr("Bildeditor: Werkzeuge, Anpassungen, Filter")).clicked() {
                                 match crate::imgedit::ImageEditor::open(&p) {
                                     Ok(e) => self.img_edit = Some(e),
                                     Err(e) => set_note(&self.note, &e),
                                 }
                             }
-                            if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), "Bild kopieren", true, false).on_hover_text("Bild in die Zwischenablage").clicked() {
+                            if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), "Bild kopieren", true, false).on_hover_text(crate::i18n::tr("Bild in die Zwischenablage")).clicked() {
                                 set_note(&self.note, "Bild wird kopiert …");
                                 copy_image_bg(p.clone(), self.note.clone(), ui.ctx().clone());
                             }
-                            if words_n > 0 && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Docs), "Text kopieren", true, false).on_hover_text("Gesamten erkannten Text kopieren").clicked() {
+                            if words_n > 0 && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Docs), "Text kopieren", true, false).on_hover_text(crate::i18n::tr("Gesamten erkannten Text kopieren")).clicked() {
                                 if let Some(o) = &self.ocr {
                                     ui.ctx().copy_text(crate::ocr::all_text(&o.words));
                                     set_note(&self.note, "Text kopiert");
@@ -948,14 +948,14 @@ impl Preview {
                             }
                             if self.big {
                                 ui.add_space(8.0);
-                                if ui.add_enabled(self.img_zoom.is_some(), egui::Button::new("Einpassen")).on_hover_text("Ganzes Bild zeigen (Doppelklick ins Bild)").clicked() {
+                                if ui.add_enabled(self.img_zoom.is_some(), egui::Button::new(crate::i18n::tr("Einpassen"))).on_hover_text(crate::i18n::tr("Ganzes Bild zeigen (Doppelklick ins Bild)")).clicked() {
                                     zoom_req = Some(0.0);
                                 }
-                                if ui.button("+").on_hover_text("Vergrößern (Mausrad)").clicked() {
+                                if ui.button("+").on_hover_text(crate::i18n::tr("Vergrößern (Mausrad)")).clicked() {
                                     zoom_req = Some(1.25);
                                 }
                                 ui.label(egui::RichText::new(self.img_zoom.map_or_else(|| "Eingepasst".to_string(), |z| format!("{:.0} %", z * 100.0))).size(12.0).color(th.sub));
-                                if ui.add_enabled(self.img_zoom.is_some(), egui::Button::new("−")).on_hover_text("Verkleinern (Mausrad)").clicked() {
+                                if ui.add_enabled(self.img_zoom.is_some(), egui::Button::new("−")).on_hover_text(crate::i18n::tr("Verkleinern (Mausrad)")).clicked() {
                                     zoom_req = Some(0.8);
                                 }
                             }
@@ -1063,16 +1063,16 @@ impl Preview {
                     ui.horizontal(|ui| {
                         // schmale Vorschau: nur das Symbol, sonst überdeckt der Knopf den Text
                         let narrow = ui.available_width() < 340.0;
-                        ui.label(format!("{dirs} Ordner, {files} Dateien"));
+                        ui.label(if crate::i18n::english() { format!("{dirs} folders, {files} files") } else { format!("{dirs} Ordner, {files} Dateien") });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), if narrow { "" } else { "Namen kopieren" }, true, false).on_hover_text("Namen der angezeigten Einträge kopieren").clicked() {
+                            if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), if narrow { "" } else { "Namen kopieren" }, true, false).on_hover_text(crate::i18n::tr("Namen der angezeigten Einträge kopieren")).clicked() {
                                 ui.ctx().copy_text(names.iter().map(|n| n.0.as_str()).collect::<Vec<_>>().join("\n"));
                                 set_note(&self.note, "Namen kopiert");
                             }
                         });
                     });
                     if *bytes > 0 {
-                        ui.label(egui::RichText::new(format!("Dateien direkt darin: {}", human(*bytes))).size(12.5).color(th.sub));
+                        ui.label(egui::RichText::new(format!("{}: {}", crate::i18n::pick("Dateien direkt darin", "Files directly inside"), human(*bytes))).size(12.5).color(th.sub));
                     }
                     ui.add_space(6.0);
                     egui::ScrollArea::vertical().id_salt("pv_dir").auto_shrink([false, false]).show_rows(ui, 22.0, names.len(), |ui, range| {
@@ -1090,7 +1090,7 @@ impl Preview {
                     }
                 }
                 Some(Data::Hex(b)) => {
-                    ui.label(egui::RichText::new("Keine Vorschau verfügbar – die ersten Bytes:").size(12.5).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr("Keine Vorschau verfügbar – die ersten Bytes:")).size(12.5).color(th.sub));
                     let mut s = String::new();
                     for (i, chunk) in b.chunks(8).enumerate() {
                         let hex: Vec<String> = chunk.iter().map(|x| format!("{x:02x}")).collect();
@@ -1130,12 +1130,12 @@ impl Preview {
                 let k = (r.width() / s.x).min(r.height() / s.y);
                 ui.painter().image(t.id(), Rect::from_center_size(r.center(), s * k), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_gray(90));
                 ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Läuft im Bild-in-Bild-Fenster", FontId::proportional(13.0), Color32::from_gray(225));
-                if resp.on_hover_text("Hier weiterspielen").clicked() {
+                if resp.on_hover_text(crate::i18n::tr("Hier weiterspielen")).clicked() {
                     out = Some(PreviewOut::PipBack);
                 }
                 ui.add_space(8.0);
             }
-            if ui.button("Hier weiterspielen").clicked() {
+            if ui.button(crate::i18n::tr("Hier weiterspielen")).clicked() {
                 out = Some(PreviewOut::PipBack);
             }
             return out;
@@ -1149,7 +1149,7 @@ impl Preview {
                     ui.add_space(8.0);
                 }
                 ui.add(egui::Label::new(egui::RichText::new(why).size(12.5).color(th.sub)).wrap());
-                if cfg!(windows) && ui.button("ffmpeg installieren …").on_hover_text("Öffnet ein Terminal mit „winget install Gyan.FFmpeg“").clicked() {
+                if cfg!(windows) && ui.button(crate::i18n::tr("ffmpeg installieren …")).on_hover_text(crate::i18n::tr("Öffnet ein Terminal mit „winget install Gyan.FFmpeg“")).clicked() {
                     out = Some(PreviewOut::InstallFfmpeg);
                 }
                 return out;
