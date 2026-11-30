@@ -446,3 +446,17 @@ pub fn night_mode_changed(current_dark: bool) -> Option<bool> {
     *last = Some(std::time::Instant::now());
     night_mode().filter(|n| *n != current_dark)
 }
+
+/// Bildschirmdichte (DisplayMetrics.density, z. B. 2,625 beim Pixel 9) – einmal gelesen.
+pub fn density() -> Option<f32> {
+    static D: OnceLock<Option<f32>> = OnceLock::new();
+    *D.get_or_init(|| {
+        with_env(|env, activity| {
+            let res = env.call_method(activity, "getResources", "()Landroid/content/res/Resources;", &[])?.l()?;
+            let dm = env.call_method(&res, "getDisplayMetrics", "()Landroid/util/DisplayMetrics;", &[])?.l()?;
+            Ok(env.get_field(&dm, "density", "F")?.f()?)
+        })
+        .ok()
+        .filter(|d| *d > 0.5)
+    })
+}

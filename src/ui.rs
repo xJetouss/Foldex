@@ -361,7 +361,14 @@ pub fn draw(p: &Painter, r: Rect, ic: Ic, col: Color32) {
             line(&[(0.28, 0.5), (0.5, 0.28), (0.72, 0.5)]);
             seg((0.18, 0.14), (0.82, 0.14));
         }
-        Ic::Spark => spark(p, Rect::from_min_size(o, vec2(s, s)), col),
+        Ic::Spark => {
+            // Sprechblase mit zwei Zeilen (KI = Gespräch, kein Funkel-Effekt)
+            rr(0.1, 0.16, 0.9, 0.72, 0.16);
+            seg((0.3, 0.72), (0.22, 0.88));
+            seg((0.22, 0.88), (0.46, 0.72));
+            seg((0.3, 0.37), (0.7, 0.37));
+            seg((0.3, 0.52), (0.56, 0.52));
+        }
         Ic::Share => {
             // drei verbundene Punkte
             seg((0.3, 0.5), (0.7, 0.24));

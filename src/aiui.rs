@@ -931,9 +931,9 @@ impl ChatView {
     fn head_title(&self, ui: &mut egui::Ui, th: &Theme) {
         avatar(ui, th, 26.0);
         let t = if self.image {
-            "Bild".to_string()
+            crate::i18n::tr("Bild").to_string()
         } else if self.editor {
-            (if self.plain { "Chat" } else if self.agent_mode { "Explorer Agent" } else { "Explorer Assistent" }).to_string()
+            crate::i18n::tr(if self.plain { "Chat" } else if self.agent_mode { "Explorer Agent" } else { "Explorer Assistent" }).to_string()
         } else {
             self.label.clone()
         };
@@ -1142,6 +1142,7 @@ impl ChatView {
             ui.horizontal(|ui| {
                 ui.add_space(6.0);
                 for (m, l) in [(Mode::Agent, "Agent"), (Mode::Assistant, "Assistent"), (Mode::Chat, "Chat"), (Mode::Image, "Bild")] {
+                    let l = crate::i18n::tr(l);
                     let n = self.hist.iter().filter(|c| c.mode() == m && (!self.hist_model_only || same_model(c))).count();
                     if ui.selectable_label(mode == m, format!("{l} {n}")).clicked() {
                         self.hist_mode = Some(m);
@@ -1580,7 +1581,7 @@ impl ChatView {
         self.cwd = env.cwd.to_path_buf();
         let backend = self.resolve(env);
         self.label = match (&backend, self.editor) {
-            (_, true) => if self.plain { "Chat".into() } else if self.agent_mode { "Explorer Agent".into() } else { "Explorer Assistent".into() },
+            (_, true) => crate::i18n::tr(if self.plain { "Chat" } else if self.agent_mode { "Explorer Agent" } else { "Explorer Assistent" }).into(),
             (Some(Backend::Agent { name, .. }), _) => name.clone(),
             (Some(Backend::Model(p)), _) => p.name.clone(),
             (None, _) => "KI-Chat".into(),
@@ -1653,7 +1654,7 @@ impl ChatView {
             let has_key = env.keys.get(&p.id).is_some_and(|k| k.is_some());
             if p.needs_key() && !has_key {
                 centered_card(ui, th, |ui| {
-                    ui.label(egui::RichText::new(format!("{} verbinden", p.name)).size(17.0).strong());
+                    ui.label(egui::RichText::new(if crate::i18n::english() { format!("Connect {}", p.name) } else { format!("{} verbinden", p.name) }).size(17.0).strong());
                     ui.add_space(2.0);
                     ui.label(egui::RichText::new(crate::i18n::tr("Füge deinen API-Schlüssel ein. Er wird verschlüsselt und an dein Benutzerkonto gebunden gespeichert und nie exportiert.")).size(12.5).color(th.sub));
                     ui.add_space(12.0);
@@ -1697,15 +1698,18 @@ impl ChatView {
                             Err(e) => self.items.push(Item::Note(e, true)),
                         }
                     }
-                    ui.add_space(12.0);
-                    ui.separator();
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new(crate::i18n::tr("Ohne Schlüssel und ohne Internet:")).size(12.5).color(th.sub));
-                        if ui.link(egui::RichText::new(crate::i18n::tr("lokales Modell verwenden")).size(12.5)).clicked() {
-                            out.push(AiOut::OpenSettings);
-                        }
-                    });
+                    // lokale Modelle laufen nur am PC
+                    if !cfg!(target_os = "android") {
+                        ui.add_space(12.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new(crate::i18n::tr("Ohne Schlüssel und ohne Internet:")).size(12.5).color(th.sub));
+                            if ui.link(egui::RichText::new(crate::i18n::tr("lokales Modell verwenden")).size(12.5)).clicked() {
+                                out.push(AiOut::OpenSettings);
+                            }
+                        });
+                    }
                 });
                 return out;
             }
@@ -2316,31 +2320,36 @@ enum Mode {
 
 /// Umschalter Agent / Assistent / Chat / Bild.
 fn mode_switch(ui: &mut egui::Ui, th: &Theme, cur: &mut Mode, enabled: bool, width: Option<f32>) {
-    let font = FontId::proportional(13.0);
-    let opts = [(Mode::Agent, "Agent"), (Mode::Assistant, "Assistent"), (Mode::Chat, "Chat"), (Mode::Image, "Bild")];
+    let font = FontId::proportional(if cfg!(target_os = "android") { 14.5 } else { 13.0 });
+    let all = [(Mode::Agent, "Agent"), (Mode::Assistant, "Assistent"), (Mode::Chat, "Chat"), (Mode::Image, "Bild")];
+    // Android: keine lokalen Bildmodelle – Modus „Bild“ weglassen
+    let opts: Vec<(Mode, &str)> = all.into_iter().filter(|(m, _)| !(cfg!(target_os = "android") && *m == Mode::Image)).map(|(m, l)| (m, crate::i18n::tr(l))).collect();
+    let h = if cfg!(target_os = "android") { 40.0 } else { 30.0 };
     let ws: Vec<f32> = match width {
-        Some(w) => vec![(w - 6.0) / opts.len() as f32; opts.len()],
+        Some(w) => vec![w / opts.len() as f32; opts.len()],
         None => opts.iter().map(|(_, l)| ui.fonts(|f| f.layout_no_wrap(l.to_string(), font.clone(), th.text)).size().x + 24.0).collect(),
     };
-    let (rect, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, 30.0), Sense::hover());
-    ui.painter().rect(rect, 15.0, th.field, Stroke::new(1.0, th.line));
-    let mut x = rect.left() + 3.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>(), h), Sense::hover());
+    // durchgehende Grundlinie, der gewählte Reiter mit Akzent-Unterstrich
+    ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, th.line));
+    let mut x = rect.left();
     for (i, (v, l)) in opts.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(x, rect.top() + 3.0), vec2(ws[i], 24.0));
+        let r = Rect::from_min_size(pos2(x, rect.top()), vec2(ws[i], h));
         let resp = ui.interact(r, ui.id().with(("aimode", i)), if enabled { Sense::click() } else { Sense::hover() });
         let sel = *cur == *v;
-        if sel {
-            ui.painter().rect_filled(r, 12.0, th.accent);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r, 12.0, th.hover);
+        if !sel && resp.hovered() {
+            ui.painter().rect_filled(r.shrink2(vec2(2.0, 3.0)), 6.0, th.hover);
         }
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *l, font.clone(), if sel { th.on_accent() } else { th.text });
-        let tip = match v {
+        if sel {
+            ui.painter().rect_filled(Rect::from_min_max(pos2(r.left() + 6.0, r.bottom() - 2.0), pos2(r.right() - 6.0, r.bottom())), 1.0, th.accent);
+        }
+        ui.painter().text(r.center() - vec2(0.0, 1.0), egui::Align2::CENTER_CENTER, *l, font.clone(), if sel { th.text } else { th.sub });
+        let tip = crate::i18n::tr(match v {
             Mode::Agent => "Darf Dateien bearbeiten, erstellen, verschieben und Befehle im Hintergrund ausführen",
             Mode::Assistant => "Sieht sich Ordner und Dateien an und antwortet – ändert nichts",
             Mode::Chat => "Normaler KI-Chat: antwortet nur auf deine Nachrichten, ohne Zugriff auf Explorer und Dateien",
             Mode::Image => "Bilder erzeugen mit einem lokalen Bildmodell – oben nur Bildmodelle",
-        };
+        });
         if resp.on_hover_text(tip).clicked() {
             *cur = *v;
         }

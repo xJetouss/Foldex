@@ -1390,6 +1390,8 @@ struct App {
     full_rect: Option<Rect>,
     /// rechter Rand der Seitenleiste (Handy: Tippen daneben schließt sie)
     side_right: f32,
+    /// Unterkante der Tab-Leiste (Android: Statusleiste in ihrer Farbe)
+    tabs_bottom: f32,
     /// für dieses lange Drücken schon vibriert
     long_buzzed: bool,
     /// Handy: Aktionsfeld unten nach langem Drücken (Einträge bzw. leere Stelle = leere Liste)
@@ -1714,6 +1716,7 @@ impl App {
             settings_menu: true,
             full_rect: None,
             side_right: 0.0,
+            tabs_bottom: 0.0,
             long_buzzed: false,
             sheet: None,
             key_rec: None,
@@ -5344,6 +5347,7 @@ impl App {
             if let Some(page) = view.strip_prefix("settings:") {
                 self.show_settings = true;
                 self.settings_page = page.to_string();
+                self.settings_menu = false;
                 // FOLDEX_SHOT_MODELS=n: n Testprofile mit langen Namen/Adressen (nur im Speicher), das erste aufgeklappt
                 if let Some(n) = std::env::var("FOLDEX_SHOT_MODELS").ok().and_then(|v| v.parse::<usize>().ok()) {
                     for k in 0..n {
@@ -5685,11 +5689,15 @@ impl App {
         let Some(mut a) = self.editor_ai.take() else { return };
         let th = self.th;
         let mut outs = Vec::new();
-        egui::SidePanel::right("editor_ai")
-            .frame(egui::Frame::none().fill(th.bg))
-            .resizable(true)
-            .default_width(420.0)
-            .width_range(340.0..=820.0)
+        // schmal (Handy): das Panel nimmt die ganze Breite ein, die Seitenleiste wird dafür geschlossen
+        let phone = narrow(ctx);
+        if phone && self.side_visible {
+            self.side_visible = false;
+        }
+        let full = ctx.screen_rect().width();
+        let panel = egui::SidePanel::right("editor_ai").frame(egui::Frame::none().fill(th.bg));
+        let panel = if phone { panel.resizable(false).exact_width(full) } else { panel.resizable(true).default_width(420.0).width_range(340.0..=820.0) };
+        panel
             .show(ctx, |ui| {
                 ui.painter().line_segment([ui.max_rect().left_top(), ui.max_rect().left_bottom()], Stroke::new(1.0, th.line));
                 let panel = ui.max_rect();
@@ -6879,25 +6887,30 @@ fn paint_side_icon(p: &egui::Painter, c: Pos2, s: PvSide, col: Color32) {
 #[allow(clippy::too_many_arguments)]
 /// KI-Einträge für Menüs: Explorer Assistent/Agent (Seitenleiste) und je ein Eintrag pro Agent und eigenem Modell.
 fn ai_menu(ui: &mut egui::Ui, cwd: &Path, keys: &Keymap, backends: &[(String, String)], acts: &mut Vec<Act>) {
+    // je Eintrag ein passendes, sachliches Symbol statt überall dasselbe KI-Zeichen
+    let android = cfg!(target_os = "android");
     ui::menu_label(ui, "Explorer-KI");
-    if ui::menu_entry(ui, Some(Ic::Spark), "Explorer Assistent", &keys.label(crate::i18n::tr("ai.assistant")), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Search), "Explorer Assistent", &keys.label(crate::i18n::tr("ai.assistant")), true, false) {
         acts.push(Act::EditorAi(false));
     }
-    if ui::menu_entry(ui, Some(Ic::Spark), "Explorer Agent", &keys.label(crate::i18n::tr("ai.agent")), true, false) {
+    if ui::menu_entry(ui, Some(Ic::Tools), "Explorer Agent", &keys.label(crate::i18n::tr("ai.agent")), true, false) {
         acts.push(Act::EditorAi(true));
     }
     if ui::menu_entry(ui, Some(Ic::Spark), "Chat (ohne Explorer)", &keys.label(crate::i18n::tr("ai.chat")), true, false) {
         acts.push(Act::EditorChat);
     }
-    if ui::menu_entry(ui, Some(Ic::Spark), "Bild erzeugen (lokal)", "", true, false) {
+    // lokale Bildmodelle laufen nur am PC
+    if !android && ui::menu_entry(ui, Some(Ic::Pictures), "Bild erzeugen (lokal)", "", true, false) {
         acts.push(Act::ImageGen(cwd.to_path_buf()));
     }
-    if !backends.is_empty() {
+    // Kommandozeilen-Agenten (Claude Code …) gibt es auf dem Handy nicht
+    let list: Vec<&(String, String)> = backends.iter().filter(|(id, _)| !(android && id.starts_with("agent:"))).collect();
+    if !list.is_empty() {
         ui::menu_sep(ui);
         ui::menu_label(ui, "KI-Chats");
-        for (id, name) in backends {
+        for (id, name) in list {
             let hint = if id.starts_with("agent:") { "Agent" } else { "eigenes Modell" };
-            if ui::menu_entry(ui, Some(Ic::Spark), name, hint, true, false) {
+            if ui::menu_entry(ui, Some(if id.starts_with("agent:") { Ic::Terminal } else { Ic::Spark }), name, crate::i18n::tr(hint), true, false) {
                 acts.push(Act::AiChat(cwd.to_path_buf(), Some(id.clone()), id.starts_with("agent:")));
             }
         }
@@ -10199,7 +10212,8 @@ impl App {
             }
         };
         // Android: kein Terminal, keine KI-Agenten, kein Git, kein Dual-Panel
-        const NOT_ON_ANDROID: [&str; 4] = ["terminal", "git", "ai", "split"];
+        // KI bleibt: das Menü zeigt auf dem Handy nur, was dort läuft (eigene Modelle, Chat)
+        const NOT_ON_ANDROID: [&str; 3] = ["terminal", "git", "split"];
         let visible: Vec<String> = st.quickbar.iter().filter(|q| q.1 && !(cfg!(target_os = "android") && NOT_ON_ANDROID.contains(&q.0.as_str()))).map(|q| q.0.clone()).collect();
         egui::ScrollArea::horizontal()
             .id_salt("cmdbar")
@@ -11699,8 +11713,9 @@ impl App {
         let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
         let icons = &mut self.icons;
         let group = &mut self.folder_icon_group;
-        let w = (ctx.screen_rect().width() - 40.0).clamp(420.0, 680.0);
-        let h = (ctx.screen_rect().height() - 60.0).clamp(360.0, 600.0);
+        let phone = narrow(ctx);
+        let w = if phone { ctx.screen_rect().width() - 24.0 - 28.0 } else { (ctx.screen_rect().width() - 40.0).clamp(420.0, 680.0) };
+        let h = if phone { ctx.screen_rect().height() - 24.0 - 28.0 } else { (ctx.screen_rect().height() - 60.0).clamp(360.0, 600.0) };
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             open = false;
         }
@@ -11708,7 +11723,7 @@ impl App {
             .fill(th.panel)
             .rounding(Rounding::same(12.0))
             .stroke(Stroke::new(1.0, th.line))
-            .inner_margin(Margin::same(18.0))
+            .inner_margin(Margin::same(if phone { 14.0 } else { 18.0 }))
             .shadow(egui::epaint::Shadow { offset: vec2(0.0, 8.0), blur: 28.0, spread: 0.0, color: Color32::from_black_alpha(90) });
         // eine Kachel: Symbol, Name darunter; gewählt = Akzentrahmen
         let cell = |ui: &mut egui::Ui, icons: &mut Icons, spec: &foldericons::Spec, label: &str, sel: bool, hint: String| -> bool {
@@ -11748,7 +11763,7 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.add_space(4.0);
                         ui.label(egui::RichText::new(crate::i18n::tr("Ordner-Icon ändern")).size(17.0).strong());
-                        ui.add(egui::Label::new(egui::RichText::new(format!("für „{name}“")).size(12.0).color(th.sub)).truncate());
+                        ui.add(egui::Label::new(egui::RichText::new(if i18n::english() { format!("for “{name}”") } else { format!("für „{name}“") }).size(12.0).color(th.sub)).truncate());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                         if ui::close_btn(ui, &th).clicked() {
@@ -11758,21 +11773,24 @@ impl App {
                 });
                 ui.add_space(12.0);
                 // Suche und Aktionen
-                ui.horizontal(|ui| {
-                    let bw = 272.0;
+                ui.horizontal_wrapped(|ui| {
+                    let bw = if phone { 0.0 } else { 272.0 };
                     egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(8.0)).inner_margin(Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                             ui::draw(ui.painter(), ir, Ic::Search, th.sub);
-                            ui.add(egui::TextEdit::singleline(query).frame(false).hint_text(crate::i18n::tr("Vorlagen suchen, z. B. music, git …")).desired_width((ui.available_width() - bw).max(120.0)));
+                            ui.add(egui::TextEdit::singleline(query).frame(false).hint_text(crate::i18n::tr("Vorlagen suchen, z. B. music, git …")).desired_width(if phone { ui.available_width() } else { (ui.available_width() - bw).max(120.0) }));
                         });
                     });
+                    if phone {
+                        ui.end_row();
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_enabled(cur.is_some(), egui::Button::new(crate::i18n::tr("Zurücksetzen")).min_size(vec2(100.0, 30.0))).on_hover_text(crate::i18n::tr("Wieder das normale Ordnersymbol")).clicked() {
+                        if ui.add_enabled(cur.is_some(), egui::Button::new(crate::i18n::tr("Zurücksetzen")).min_size(vec2(100.0, if phone { 40.0 } else { 30.0 }))).on_hover_text(crate::i18n::tr("Wieder das normale Ordnersymbol")).clicked() {
                             pick = Some(None);
                         }
                         let own = egui::Button::new(egui::RichText::new(crate::i18n::tr("Eigenes Bild …")).color(if th.dark { th.bg } else { Color32::WHITE })).fill(th.accent).min_size(vec2(118.0, 30.0));
-                        if ui.add(own).on_hover_text(crate::i18n::tr("PNG, JPEG, ICO, SVG, WebP …")).clicked() {
+                        if !cfg!(target_os = "android") && ui.add(own).on_hover_text(crate::i18n::tr("PNG, JPEG, ICO, SVG, WebP …")).clicked() {
                             if let Some(f) = rfd::FileDialog::new().add_filter("Bild", &["png", "jpg", "jpeg", "ico", "svg", "webp", "bmp", "gif"]).pick_file() {
                                 pick = Some(Some(foldericons::Spec::Image(f)));
                             }
@@ -11804,7 +11822,7 @@ impl App {
                             for n in &sug {
                                 let spec = foldericons::Spec::Preset(n.clone());
                                 let label = foldericons::preset_label(n);
-                                if cell(ui, icons, &spec, &label, cur.as_ref() == Some(&spec), format!("{label} – passt zum Inhalt")) {
+                                if cell(ui, icons, &spec, &label, cur.as_ref() == Some(&spec), format!("{label} – {}", i18n::pick("passt zum Inhalt", "matches the content"))) {
                                     pick = Some(Some(spec));
                                 }
                             }
@@ -11817,7 +11835,7 @@ impl App {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     for (k, l) in matico::PRESET_GROUPS.iter().copied().chain([("farben", "Farben")]) {
                         let on = *group == k;
-                        let b = egui::Button::new(egui::RichText::new(l).size(12.5).color(if on { if th.dark { th.bg } else { Color32::WHITE } } else { th.text }))
+                        let b = egui::Button::new(egui::RichText::new(i18n::tr(l)).size(if phone { 14.0 } else { 12.5 }).color(if on { if th.dark { th.bg } else { Color32::WHITE } } else { th.text }))
                             .fill(if on { th.accent } else { th.field })
                             .stroke(Stroke::new(1.0, if on { th.accent } else { th.line }))
                             .rounding(Rounding::same(14.0))
@@ -11848,7 +11866,7 @@ impl App {
                     return;
                 }
                 let presets: Vec<String> = matico::presets(group).into_iter().filter(|n| q.is_empty() || foldericons::preset_label(n).contains(&q)).collect();
-                ui.label(egui::RichText::new(if presets.is_empty() { "Keine Vorlage gefunden".to_string() } else { format!("{} Vorlagen", presets.len()) }).size(11.5).color(th.sub));
+                ui.label(egui::RichText::new(if presets.is_empty() { i18n::tr("Keine Vorlage gefunden").to_string() } else { format!("{} {}", presets.len(), i18n::pick("Vorlagen", "templates")) }).size(11.5).color(th.sub));
                 ui.add_space(2.0);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -12379,7 +12397,7 @@ impl App {
                         }
                         // Explorer Assistent / Explorer Agent: nur eigene Modelle können Tabs und Befehle bedienen
                         let backs: Vec<(String, String)> = st.ai_models.iter().map(|p| (format!("model:{}", p.id), p.name.clone())).collect();
-                        let cur = backs.iter().find(|b| b.0 == st.ai_agent).map_or_else(|| "erstes eigenes Modell".to_string(), |b| b.1.clone());
+                        let cur = backs.iter().find(|b| b.0 == st.ai_agent).map_or_else(|| i18n::tr("erstes eigenes Modell").to_string(), |b| b.1.clone());
                         setting_row(ui, th, "Modell der Explorer-KI", "Explorer Assistent (Strg+Umschalt+I) und Explorer Agent (Strg+Umschalt+K) in der Seitenleiste", |ui| {
                             egui::ComboBox::from_id_salt("ed_model").selected_text(cur).width(220.0).show_ui(ui, |ui| {
                                 for (id, n) in &backs {
@@ -12393,6 +12411,8 @@ impl App {
                     });
                     // eigene Karten je Thema statt einer überfüllten Karte
                     if st.ai_enabled {
+                    // Kommandozeilen-Agenten (Claude Code, Codex …) gibt es auf dem Handy nicht
+                    if !cfg!(target_os = "android") {
                     settings_card(ui, th, "KI", |ui| {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(crate::i18n::tr("KI-Agenten")).size(14.5).strong());
@@ -12415,9 +12435,9 @@ impl App {
                                         ui.spacing_mut().item_spacing.y = 1.0;
                                         ui.label(egui::RichText::new(d.name).strong());
                                         let (txt, col) = match (&found, self.agent_versions.get(d.key)) {
-                                            (Some(_), Some(v)) => (format!("Installiert · {v}"), crate::gitui::status_color(git::St::Added, &th)),
-                                            (Some(f), None) => (format!("Installiert · {}", f.2), crate::gitui::status_color(git::St::Added, &th)),
-                                            (None, _) => ("Nicht installiert".to_string(), th.sub),
+                                            (Some(_), Some(v)) => (format!("{} · {v}", i18n::pick("Installiert", "Installed")), crate::gitui::status_color(git::St::Added, &th)),
+                                            (Some(f), None) => (format!("{} · {}", i18n::pick("Installiert", "Installed"), f.2), crate::gitui::status_color(git::St::Added, &th)),
+                                            (None, _) => (i18n::tr("Nicht installiert").to_string(), th.sub),
                                         };
                                         ui.label(egui::RichText::new(txt).size(12.0).color(col));
                                     });
@@ -12452,6 +12472,7 @@ impl App {
                         }
 
                     });
+                    }
                     settings_card(ui, th, "KI", |ui| {
                         ui.label(egui::RichText::new(crate::i18n::tr("Eigene Modelle")).size(14.5).strong());
                         ui.label(egui::RichText::new(crate::i18n::tr("Anthropic-API oder OpenAI-kompatibel (LM Studio, Ollama, OpenAI, OpenRouter …). Schlüssel werden verschlüsselt gespeichert und nie exportiert.")).size(12.0).color(th.sub));
@@ -12501,7 +12522,8 @@ impl App {
                                     ui::paint_text(ui, text_x, row.top() + 11.0, shown_name, 14.0, th.text, text_w, false);
                                     let detail = format!("{}  ·  {}  ·  {}", p.kind.label(), if p.url.is_empty() { "keine Adresse" } else { p.url.as_str() }, if model_name.is_empty() { "kein Modell" } else { model_name.as_str() });
                                     ui::paint_text(ui, text_x, row.bottom() - 10.0, &detail, 11.5, th.sub, text_w, false);
-                                    let (status, col) = if missing.is_empty() { ("bereit".to_string(), ok_col) } else { (format!("fehlt: {}", missing.join(", ")), warn_col) };
+                                    let missing: Vec<&str> = missing.iter().map(|m| i18n::tr(m)).collect();
+                                    let (status, col) = if missing.is_empty() { (i18n::tr("bereit").to_string(), ok_col) } else { (format!("{}: {}", i18n::pick("fehlt", "missing"), missing.join(", ")), warn_col) };
                                     ui::paint_text(ui, row.right() - 22.0, row.center().y, &status, 12.0, col, status_w, true);
                                     ui::draw(ui.painter(), Rect::from_center_size(pos2(row.right() - 8.0, row.center().y), vec2(12.0, 12.0)), if open { Ic::ChevD } else { Ic::ChevR }, th.sub);
                                     if resp.on_hover_text(if open { "Einklappen" } else { "Bearbeiten" }).clicked() {
@@ -12650,12 +12672,14 @@ impl App {
                         }
                         // ── Neues Modell ──
                         ui.add_space(6.0);
-                        ui.horizontal(|ui| {
+                        // schmal (Handy): umbrechen statt das Fenster zu verbreitern
+                        ui.horizontal_wrapped(|ui| {
                             let (r, _) = ui.allocate_exact_size(vec2(110.0, 28.0), Sense::hover());
                             ui::paint_text(ui, r.left() + 12.0, r.center().y, "Neues Modell", 12.5, th.sub, 98.0, false);
                             let items: Vec<(usize, String, String)> = ai::PRESETS.iter().enumerate().map(|(k, pr)| (k, pr.0.to_string(), String::new())).collect();
                             let cur = ai::PRESETS[self.new_model.min(ai::PRESETS.len() - 1)].0;
-                            if let Some(k) = ui::select_field(ui, &th, "preset", 220.0, cur, &items, Some(&self.new_model)) {
+                            let sel_w = (ui.available_width() - 100.0).clamp(140.0, 220.0);
+                            if let Some(k) = ui::select_field(ui, &th, "preset", sel_w, cur, &items, Some(&self.new_model)) {
                                 self.new_model = k;
                             }
                             if ui.add(egui::Button::new(crate::i18n::tr("+ Hinzufügen")).min_size(vec2(0.0, 28.0))).clicked() {
@@ -12683,8 +12707,13 @@ impl App {
                         for (k, label) in ai::CATEGORIES {
                             let mut on = st.ai_auto.contains(*k);
                             let before = on;
+                            // Text bricht um (lange Rechte verbreiterten sonst auf dem Handy das ganze Fenster)
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(*label).size(13.5));
+                                let w = (ui.available_width() - 64.0).max(80.0);
+                                ui.allocate_ui(vec2(w, 0.0), |ui| {
+                                    ui.set_width(w);
+                                    ui.add(egui::Label::new(egui::RichText::new(i18n::tr(label)).size(13.5)).wrap());
+                                });
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     toggle_switch(ui, th, at, &mut on);
                                 });
@@ -12697,6 +12726,8 @@ impl App {
                                 }
                             }
                         }
+                        // nur für die Kommandozeilen-Agenten am PC
+                        if !cfg!(target_os = "android") {
                         setting_row(
                             ui,
                             th,
@@ -12706,7 +12737,8 @@ impl App {
                                 toggle_switch(ui, th, at, &mut st.ai_cli_full);
                             },
                         );
-                        if st.ai_cli_full {
+                        }
+                        if st.ai_cli_full && !cfg!(target_os = "android") {
                             ui.label(egui::RichText::new(crate::i18n::tr("Achtung: Agenten können damit beliebige Befehle ausführen.")).size(12.0).color(th.danger));
                         }
                     });
@@ -14177,6 +14209,32 @@ impl eframe::App for App {
     /// Eingaben der Explorer-KI einspeisen (ein Paket je Bild, damit Klicks als Drücken + Loslassen ankommen).
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // Android: Statusleiste oben, Gestenleiste unten und die abgerundeten Bildschirmecken freilassen
+        // Android meldet die Bildschirmdichte manchmal (Start, Rückkehr aus dem Hintergrund) nicht –
+        // dann zeichnete egui mit Faktor 1 und alles war winzig. Immer die echte Dichte verwenden.
+        #[cfg(target_os = "android")]
+        if let Some(d) = android::density() {
+            let id = raw.viewport_id;
+            let vp = raw.viewports.entry(id).or_default();
+            let old = vp.native_pixels_per_point.unwrap_or(1.0);
+            if (old - d).abs() > 0.01 {
+                vp.native_pixels_per_point = Some(d);
+                // Bildschirmbereich wurde mit dem falschen Faktor in Punkte umgerechnet
+                let k = old / d;
+                if let Some(r) = raw.screen_rect.as_mut() {
+                    *r = Rect::from_min_max(pos2(r.min.x * k, r.min.y * k), pos2(r.max.x * k, r.max.y * k));
+                }
+                // Zeiger- und Touch-Positionen kamen mit demselben falschen Faktor
+                for ev in raw.events.iter_mut() {
+                    match ev {
+                        egui::Event::PointerMoved(p) => *p = pos2(p.x * k, p.y * k),
+                        egui::Event::PointerButton { pos, .. } => *pos = pos2(pos.x * k, pos.y * k),
+                        egui::Event::Touch { pos, .. } => *pos = pos2(pos.x * k, pos.y * k),
+                        egui::Event::MouseMoved(v) => *v = vec2(v.x * k, v.y * k),
+                        _ => {}
+                    }
+                }
+            }
+        }
         #[cfg(target_os = "android")]
         if let Some(r) = raw.screen_rect.as_mut() {
             self.full_rect = Some(*r);
@@ -14201,7 +14259,7 @@ impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         // Android: hinter Statusleiste und Rändern die Hintergrundfarbe der App (kein schwarzer Balken)
         if cfg!(target_os = "android") {
-            return egui::Rgba::from(self.th.bg).to_array();
+            return self.th.bg.to_normalized_gamma_f32();
         }
         [0.0, 0.0, 0.0, 0.0]
     }
@@ -14250,7 +14308,13 @@ impl eframe::App for App {
         }
         // Android: hinter Statusleiste, Gestenleiste und Rändern die App-Farbe (kein schwarzer Balken)
         if let Some(full) = self.full_rect.filter(|_| cfg!(target_os = "android")) {
-            ctx.layer_painter(egui::LayerId::background()).with_clip_rect(full).rect_filled(full, 0.0, self.th.bg);
+            // eigene Begrenzung: with_clip_rect würde auf den inneren Bereich zuschneiden
+            let mut p = ctx.layer_painter(egui::LayerId::background());
+            p.set_clip_rect(full);
+            p.rect_filled(full, 0.0, self.th.bg);
+            // Statusleiste und Ränder neben der Tab-Leiste in deren Farbe (kein schwarzer Streifen oben)
+            let top = Rect::from_min_max(full.min, pos2(full.max.x, self.tabs_bottom.max(ctx.screen_rect().top())));
+            p.rect_filled(top, 0.0, self.th.panel);
         }
         #[cfg(target_os = "android")]
         if android::frame(ctx) {
@@ -14289,10 +14353,11 @@ impl eframe::App for App {
         self.keys(ctx, &mut acts);
         prof::mark("keys");
 
-        egui::TopBottomPanel::top("tabs")
+        let tabs_resp = egui::TopBottomPanel::top("tabs")
             .frame(egui::Frame::none().fill(th.panel))
             .show_separator_line(false)
             .show(ctx, |ui| self.ui_tabs(ui, &mut acts));
+        self.tabs_bottom = tabs_resp.response.rect.bottom();
         egui::TopBottomPanel::bottom("status")
             .frame(
                 egui::Frame::none()

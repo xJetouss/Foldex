@@ -13,7 +13,6 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script>
   // gespeicherte Sprache vor dem ersten Zeichnen setzen (kein Aufblitzen)
-  document.documentElement.classList.add('js');
   try {
     if (localStorage.getItem('foldex-lang') === 'de') document.documentElement.lang = 'de';
     if (localStorage.getItem('foldex-theme') === 'light') document.documentElement.dataset.theme = 'light';
@@ -64,6 +63,7 @@ code { font: .9em Consolas, "Cascadia Code", ui-monospace, monospace; background
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .display { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif; font-weight: 750; letter-spacing: -.035em; }
 .blue { color: var(--blue); }
+.head h2 .blue, .final h2 .blue { color: inherit; }
 
 /* ── Knöpfe: Pillen mit Leuchten ── */
 .btn {
@@ -101,16 +101,7 @@ a.pill-btn:hover { text-decoration: none; }
 
 /* ── Hero ── */
 .hero { position: relative; isolation: isolate; padding: 88px 0 56px; overflow-x: clip; }
-.hero::before { /* Raster, das nach außen ausläuft */
-  content: ""; position: absolute; inset: -64px 0 0; z-index: -2;
-  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
-  background-size: 56px 56px; opacity: .55;
-  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 60% 30%, #000 30%, transparent 75%); mask-image: radial-gradient(ellipse 70% 60% at 60% 30%, #000 30%, transparent 75%);
-}
-.hero::after { content: ""; position: absolute; z-index: -1; right: -10%; top: -10%; width: 70%; height: 90%; background: radial-gradient(closest-side, rgba(79,142,255,.22), transparent 70%); }
 .hero .grid2 { display: grid; grid-template-columns: 1fr 1.15fr; gap: 56px; align-items: center; }
-.badge { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sub); background: var(--card); box-shadow: inset 0 0 0 1px var(--line); padding: 5px 14px 5px 6px; border-radius: 999px; }
-.badge b { background: var(--btn); color: #fff; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; }
 .hero h1 { font-size: clamp(42px, 6vw, 72px); line-height: 1.02; margin: 22px 0 18px; }
 .hero p.lead { font-size: clamp(16.5px, 1.8vw, 19px); color: var(--sub); max-width: 540px; margin: 0 0 30px; }
 .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
@@ -130,15 +121,9 @@ figure.shot { margin: 0; cursor: zoom-in; }
 figure.shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; }
 .framed { border-radius: 14px; overflow: hidden; box-shadow: var(--elev); }
 
-/* ── Kennzahlen ── */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.stat { padding: 30px 20px; text-align: center; }
-.stat + .stat { border-left: 1px solid var(--line); }
-.stat b { display: block; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.1; }
-.stat span { color: var(--sub); font-size: 14px; }
 
 /* ── Abschnitte ── */
-section { padding: 120px 0 0; }
+section { padding: 128px 0 0; }
 .head { text-align: center; max-width: 760px; margin: 0 auto 44px; }
 .head h2 { font-size: clamp(34px, 4.6vw, 56px); line-height: 1.04; margin: 0 0 16px; }
 .head p { color: var(--sub); font-size: 17.5px; margin: 0; }
@@ -148,6 +133,10 @@ section { padding: 120px 0 0; }
 .card p { margin: 0; color: var(--sub); font-size: 14.5px; }
 .ic { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--blue-2); background: rgba(79,142,255,.12); box-shadow: inset 0 0 0 1px rgba(79,142,255,.25); flex: none; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 40px; margin-top: 8px; }
+.fact { padding: 22px 0; border-top: 1px solid var(--line); }
+.fact h3 { margin: 0 0 6px; font-size: 16px; font-weight: 650; }
+.fact p { margin: 0; color: var(--sub); font-size: 14.5px; }
 .checks { margin: 0; padding: 0; list-style: none; }
 .checks li { padding: 5px 0 5px 28px; position: relative; color: var(--text-2); }
 .checks li::before {
@@ -226,14 +215,6 @@ section { padding: 120px 0 0; }
 .skill code { color: var(--blue-2); background: none; border: 0; padding: 0; font-size: 14px; }
 .skill > span { color: var(--sub); font-size: 14.5px; }
 
-/* Skills */
-.skill-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
-.sgroup { background: var(--card); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); padding: 18px; }
-.sgroup h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
-.sgroup ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-.sgroup li { display: grid; grid-template-columns: 136px 1fr; gap: 10px; font-size: 14px; color: var(--sub); align-items: baseline; }
-.sgroup code { background: none; border: 0; padding: 0; color: var(--blue-2); font-size: 13px; white-space: nowrap; }
-.skill-note { text-align: center; color: var(--sub); font-size: 14.5px; margin-top: 18px; }
 
 /* Plugins */
 .plugin-cols { display: grid; grid-template-columns: 1fr 1.1fr; gap: 40px; align-items: center; }
@@ -243,15 +224,6 @@ section { padding: 120px 0 0; }
 :root[data-theme="light"] .plugin-cols .s { color: #15803d; }
 .plugin-cols .cta { margin-top: 22px; }
 
-/* Anpassen */
-.custom-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.swatches { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
-.swatch { width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,.2); transition: transform .15s ease; }
-.swatch:hover { transform: scale(1.12); }
-.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
-.seg { display: inline-flex; gap: 4px; margin-top: 12px; background: var(--card-2); border-radius: 999px; padding: 4px; flex-wrap: wrap; }
-.seg span { font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--sub); }
-.seg span.on { background: var(--btn); color: #fff; }
 
 /* Download: Hauptknopf für das erkannte System, daneben „Andere Downloads“ mit allen Dateien */
 .dl { position: relative; display: inline-flex; }
@@ -318,9 +290,7 @@ details[open] summary::after { transform: rotate(45deg); color: var(--text); }
 details p { margin: 0 0 18px; color: var(--sub); font-size: 15px; }
 
 /* Abschluss */
-.final { position: relative; isolation: isolate; margin-top: 120px; padding: 96px 28px; text-align: center; border-radius: 28px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
-.final::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(600px 320px at 50% 0%, rgba(79,142,255,.35), transparent 70%), radial-gradient(800px 400px at 50% 120%, rgba(79,142,255,.18), transparent 70%), var(--final); }
-.final::after { content: ""; position: absolute; inset: 0; z-index: -1; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 48px 48px; opacity: .35; -webkit-mask-image: radial-gradient(ellipse at center, #000, transparent 70%); mask-image: radial-gradient(ellipse at center, #000, transparent 70%); }
+.final { position: relative; margin-top: 120px; padding: 80px 28px; text-align: center; border-radius: 24px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .final img { width: 72px; height: 72px; filter: drop-shadow(0 12px 24px rgba(0,0,0,.55)); }
 .final h2 { font-size: clamp(32px, 4.6vw, 56px); line-height: 1.06; margin: 18px 0 16px; }
 .final p { color: var(--sub); max-width: 560px; margin: 0 auto 30px; }
@@ -349,13 +319,9 @@ footer a:hover { color: var(--text); }
 .lightbox .next { right: 12px; top: 50%; transform: translateY(-50%); }
 .lightbox .cap { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; color: #ccc; font-size: 14px; padding: 0 16px; }
 
-/* sanftes Einblenden beim Scrollen */
-.js .reveal { opacity: 0; transform: translateY(16px); transition: opacity .6s cubic-bezier(.2,.8,.2,1), transform .7s cubic-bezier(.2,.8,.2,1); }
-.js .reveal.in { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .dl-menu, .dl-menu.open, .dl .btn.more svg.i, .text-link svg.i { transition: none; }
-  .js .reveal { opacity: 1; transform: none; transition: none; }
   .btn, .card, .res { transition: none; }
   .caret { animation: none !important; }
 }
@@ -370,10 +336,7 @@ footer a:hover { color: var(--text); }
 @media (max-width: 960px) {
   .hero { padding-top: 56px; }
   .hero .grid2, .search-cols, .panel, .viewer { grid-template-columns: 1fr; gap: 28px; }
-  .stats { grid-template-columns: 1fr 1fr; }
-  .stat:nth-child(3) { border-left: 0; }
-  .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
-  .grid3, .skill-grid, .custom-grid { grid-template-columns: 1fr 1fr; }
+  .grid3, .facts { grid-template-columns: 1fr 1fr; }
   .plugin-cols { grid-template-columns: 1fr; gap: 28px; }
   .platforms { grid-template-columns: 1fr; grid-template-rows: none; }
   .platform { grid-row: auto; grid-template-rows: none; }
@@ -403,11 +366,10 @@ footer a:hover { color: var(--text); }
   .dl-menu { left: 0; right: 0; width: auto; }
   .gh-label { display: none; }
   a.pill-btn.gh { width: 36px; padding: 0; justify-content: center; }
-  .stat { padding: 22px 10px; }
   section { padding-top: 88px; }
   .head { margin-bottom: 30px; }
   .head p { font-size: 16.5px; }
-  .grid3, .skill-grid, .custom-grid { grid-template-columns: 1fr; }
+  .grid3, .facts { grid-template-columns: 1fr; }
   .search-demo { padding: 12px; }
   .sbox { font-size: 14px; padding: 12px; }
   .sbox .scope { display: none; }
@@ -489,7 +451,6 @@ footer a:hover { color: var(--text); }
       <a href="#features"><span lang="en">Features</span><span lang="de">Funktionen</span></a>
       <a href="#quicklook"><span lang="en">Quick Look</span><span lang="de">Schnellansicht</span></a>
       <a href="#ai"><span lang="en">AI</span><span lang="de">KI</span></a>
-      <a href="#skills">Skills</a>
       <a href="#plugins">Plugins</a>
       <a href="#more"><span lang="en">More</span><span lang="de">Mehr</span></a>
       <a href="#faq"><span lang="en">FAQ</span><span lang="de">Fragen</span></a>
@@ -508,7 +469,6 @@ footer a:hover { color: var(--text); }
   <div class="hero">
     <div class="wrap grid2">
       <div>
-        <span class="badge"><b><span lang="en">New</span><span lang="de">Neu</span></b><span lang="en">Plugins · Linux · Android</span><span lang="de">Plugins · Linux · Android</span></span>
         <h1 class="display" lang="en">The file explorer<br><span class="blue">built for speed.</span></h1>
         <h1 class="display" lang="de">Der Datei-Explorer,<br><span class="blue">der einfach mehr kann.</span></h1>
         <p class="lead" lang="en">Find any file on any drive as you type. Open almost every file with the space bar. Rename <code>.heic</code> to <code>.jpg</code> and it converts. Plus local AI, terminal and Git – in one fast window.</p>
@@ -531,44 +491,36 @@ footer a:hover { color: var(--text); }
         <div class="os-note" id="os-note" hidden></div>
         <div class="sub-links"><span lang="en">Free · no account · no admin rights</span><span lang="de">Kostenlos · ohne Konto · ohne Administratorrechte</span> · <span lang="en">Windows, Linux &amp; Android</span><span lang="de">Windows, Linux &amp; Android</span></div>
       </div>
-      <div class="window reveal">
+      <div class="window">
         <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Foldex</span></div>
         <figure class="shot"><img src="img/explorer.webp" alt="Foldex: folder sorted by size, sidebar and preview" width="1440" height="900" fetchpriority="high"></figure>
       </div>
     </div>
   </div>
 
-  <div class="wrap">
-    <div class="stats reveal">
-      <div class="stat"><b class="display">100+</b><span lang="en">formats in Quick Look</span><span lang="de">Formate in der Schnellansicht</span></div>
-      <div class="stat"><b class="display">~200</b><span lang="en">languages with syntax colours</span><span lang="de">Sprachen mit Syntaxfarben</span></div>
-      <div class="stat"><b class="display">53</b><span lang="en">AI skills behind a slash</span><span lang="de">KI-Skills per Schrägstrich</span></div>
-      <div class="stat"><b class="display">0 €</b><span lang="en">free, no account</span><span lang="de">kostenlos, ohne Konto</span></div>
-    </div>
-  </div>
 
   <!-- ── Suche ── -->
   <section id="search">
     <div class="wrap">
-      <div class="head reveal">
+      <div class="head">
         <h2 class="display" lang="en">Find anything.<br><span class="blue">On every drive.</span></h2>
         <h2 class="display" lang="de">Alles finden.<br><span class="blue">Auf jedem Laufwerk.</span></h2>
         <p lang="en">Foldex indexes your drives in the background. Type a few letters and the results are there – by name, by type, or by what's written inside.</p>
         <p lang="de">Foldex indiziert deine Laufwerke im Hintergrund. Ein paar Buchstaben tippen und die Treffer sind da – nach Name, nach Art oder nach dem, was in der Datei steht.</p>
       </div>
       <div class="search-cols">
-        <div class="search-demo reveal" aria-label="Search example">
+        <div class="search-demo" aria-label="Search example">
           <div class="sbox"><svg class="i"><use href="#i-search"/></svg><span class="q" id="sq"></span><span class="scope"><span lang="en">All drives</span><span lang="de">Alle Laufwerke</span></span></div>
           <div class="results" id="sres"></div>
           <div class="search-meta"><span id="scount"></span><span>Index: C:\ D:\ E:\</span></div>
         </div>
-        <div class="modes reveal">
+        <div class="modes">
           <div class="mode card"><span class="ic"><svg class="i"><use href="#i-bolt"/></svg></span><div><h3 lang="en">Instant filter</h3><h3 lang="de">Sofortsuche im Ordner</h3><p lang="en">Start typing in any folder – the list filters as you type, even with tens of thousands of files.</p><p lang="de">Im Ordner einfach lostippen – die Liste filtert sofort, auch bei zehntausenden Dateien.</p></div></div>
           <div class="mode card"><span class="ic"><svg class="i"><use href="#i-drive"/></svg></span><div><h3 lang="en">Index search across all drives</h3><h3 lang="de">Index-Suche über alle Laufwerke</h3><p lang="en">Words in any order, exclusions, file types and folders – the index answers while you type.</p><p lang="de">Wörter in beliebiger Reihenfolge, Ausschlüsse, Dateitypen und Ordner – der Index antwortet, während du tippst.</p></div></div>
           <div class="mode card"><span class="ic"><svg class="i"><use href="#i-scan"/></svg></span><div><h3 lang="en">Content search with OCR</h3><h3 lang="de">Inhaltssuche mit Texterkennung</h3><p lang="en">Searches inside PDFs, documents and photos of receipts – and explains each hit: terms, date, amount and the spot in the text.</p><p lang="de">Sucht in PDFs, Dokumenten und Fotos von Belegen – und erklärt jeden Treffer: Begriffe, Datum, Betrag und die Stelle im Text.</p></div></div>
         </div>
       </div>
-      <div class="syntax reveal">
+      <div class="syntax">
         <span><code>rechnung 2026</code><span lang="en">all words, any order</span><span lang="de">alle Wörter, egal welche Reihenfolge</span></span>
         <span><code>ext:pdf,docx</code><span lang="en">only these types</span><span lang="de">nur diese Typen</span></span>
         <span><code>*.psd</code><span lang="en">by extension</span><span lang="de">nach Endung</span></span>
@@ -583,11 +535,11 @@ footer a:hover { color: var(--text); }
   <!-- ── Schaufenster ── -->
   <section id="features">
     <div class="wrap">
-      <div class="head reveal">
+      <div class="head">
         <h2 class="display" lang="en">All of this.<br><span class="blue">In one window.</span></h2>
         <h2 class="display" lang="de">All das.<br><span class="blue">In einem Fenster.</span></h2>
       </div>
-      <div class="tabs reveal" role="tablist" aria-label="Features">
+      <div class="tabs" role="tablist" aria-label="Features">
         <button class="tab" role="tab" aria-selected="true" data-panel="p-explorer">Explorer</button>
         <button class="tab" role="tab" aria-selected="false" data-panel="p-convert"><span lang="en">Convert</span><span lang="de">Konvertieren</span></button>
         <button class="tab" role="tab" aria-selected="false" data-panel="p-dev"><span lang="en">Developers</span><span lang="de">Entwickler</span></button>
@@ -675,13 +627,13 @@ footer a:hover { color: var(--text); }
   <!-- ── Schnellansicht ── -->
   <section id="quicklook">
     <div class="wrap">
-      <div class="head reveal">
+      <div class="head">
         <h2 class="display" lang="en">Press space.<br><span class="blue">See everything.</span></h2>
         <h2 class="display" lang="de">Leertaste drücken.<br><span class="blue">Alles sehen.</span></h2>
         <p lang="en">Code, Office, 3D models, fonts, videos, PDFs and archives – without opening another app.</p>
         <p lang="de">Code, Office, 3D-Modelle, Schriften, Videos, PDFs und Archive – ohne ein weiteres Programm zu öffnen.</p>
       </div>
-      <div class="viewer reveal">
+      <div class="viewer">
         <div class="vtabs" role="tablist" aria-label="File types">
           <button class="vtab" role="tab" aria-selected="true" data-img="img/code.webp" data-alt="Source code with syntax colours"><span class="ic"><svg class="i"><use href="#i-code"/></svg></span><b>Code</b><small><span lang="en">Syntax colours, line numbers, smooth even for huge files</span><span lang="de">Syntaxfarben, Zeilennummern, auch riesige Dateien flüssig</span></small></button>
           <button class="vtab" role="tab" aria-selected="false" data-img="img/office.webp" data-alt="Word document in Quick Look"><span class="ic"><svg class="i"><use href="#i-file"/></svg></span><b>Office</b><small><span lang="en">Word, Excel, PowerPoint, LibreOffice, RTF and EPUB as readable text</span><span lang="de">Word, Excel, PowerPoint, LibreOffice, RTF und EPUB als lesbarer Text</span></small></button>
@@ -700,13 +652,13 @@ footer a:hover { color: var(--text); }
   <!-- ── KI ── -->
   <section id="ai">
     <div class="wrap">
-      <div class="head reveal">
+      <div class="head">
         <h2 class="display" lang="en">AI that works<br><span class="blue">on your PC.</span></h2>
         <h2 class="display" lang="de">KI, die bei dir<br><span class="blue">auf dem PC bleibt.</span></h2>
         <p lang="en">Use Claude, OpenAI and other services – or run your own models locally. Files, photos and recordings only leave your PC if you want them to.</p>
         <p lang="de">Claude, OpenAI und andere Dienste nutzen – oder eigene Modelle lokal ausführen. Dateien, Fotos und Aufnahmen verlassen den PC nur, wenn du es willst.</p>
       </div>
-      <div class="search-cols reveal" style="margin-bottom:16px">
+      <div class="search-cols" style="margin-bottom:16px">
         <figure class="shot framed"><img src="img/bildki.webp" alt="Image mode with style presets" width="1440" height="900" loading="lazy"></figure>
         <div class="skills" aria-label="Example shortcuts">
           <div class="skill"><code lang="en">/tidy</code><code lang="de">/aufräumen</code><span><span lang="en">Tidy a folder: subfolders by type, date or project</span><span lang="de">Ordner sortieren: Unterordner nach Art, Datum oder Projekt</span></span></div>
@@ -717,107 +669,26 @@ footer a:hover { color: var(--text); }
           <div class="skill"><code>/csv</code><span><span lang="en">Analyse CSV or Excel</span><span lang="de">CSV oder Excel auswerten</span></span></div>
         </div>
       </div>
-      <div class="grid3 reveal">
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-bot"/></svg></span><span lang="en">Agents</span><span lang="de">Agenten</span></h3><p lang="en">Claude Code, Codex and Gemini CLI right in the folder – with approval for every change and undo.</p><p lang="de">Claude Code, Codex und Gemini CLI direkt im Ordner – mit Freigabe für jede Änderung und Rückgängig.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-cpu"/></svg></span><span lang="en">Local models</span><span lang="de">Lokale Modelle</span></h3><p lang="en">Download and run text and image models (SD-Turbo, FLUX …) that fit your graphics card and RAM.</p><p lang="de">Text- und Bildmodelle (SD-Turbo, FLUX …) laden und ausführen, passend zu Grafikkarte und RAM.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-mic"/></svg></span><span lang="en">Voice input</span><span lang="de">Spracheingabe</span></h3><p lang="en">Dictate with Whisper, locally. No audio leaves your PC.</p><p lang="de">Diktieren mit Whisper, lokal. Kein Ton verlässt den PC.</p></div>
+      <div class="facts">
+        <div class="fact"><h3><span lang="en">Agents</span><span lang="de">Agenten</span></h3><p lang="en">Claude Code, Codex and Gemini CLI right in the folder – with approval for every change and undo.</p><p lang="de">Claude Code, Codex und Gemini CLI direkt im Ordner – mit Freigabe für jede Änderung und Rückgängig.</p></div>
+        <div class="fact"><h3><span lang="en">Local models</span><span lang="de">Lokale Modelle</span></h3><p lang="en">Download and run text and image models (SD-Turbo, FLUX …) that fit your graphics card and RAM.</p><p lang="de">Text- und Bildmodelle (SD-Turbo, FLUX …) laden und ausführen, passend zu Grafikkarte und RAM.</p></div>
+        <div class="fact"><h3><span lang="en">Voice input</span><span lang="de">Spracheingabe</span></h3><p lang="en">Dictate with Whisper, locally. No audio leaves your PC.</p><p lang="de">Diktieren mit Whisper, lokal. Kein Ton verlässt den PC.</p></div>
       </div>
     </div>
   </section>
 
 
-  <!-- ── Skills ── -->
-  <section id="skills">
-    <div class="wrap">
-      <div class="head reveal">
-        <h2 class="display" lang="en">Type a slash.<br><span class="blue">Get a pro prompt.</span></h2>
-        <h2 class="display" lang="de">Schrägstrich tippen.<br><span class="blue">Profi-Prompt bekommen.</span></h2>
-        <p lang="en">53 built-in skills for files, code, writing, learning and data – each one a carefully written prompt. Every skill has an English name; type it and the AI answers in English.</p>
-        <p lang="de">53 eingebaute Skills für Dateien, Code, Schreiben, Lernen und Daten – jeder ein ausgefeilter Prompt. Jeder Skill hat auch einen englischen Namen; damit antwortet die KI auf Englisch.</p>
-      </div>
-      <div class="skill-grid reveal">
-        <div class="sgroup">
-          <h3><span lang="en">Files</span><span lang="de">Dateien</span></h3>
-          <ul>
-            <li><code lang="en">/tidy</code><code lang="de">/aufräumen</code><span><span lang="en">Sort a folder into subfolders</span><span lang="de">Ordner in Unterordner sortieren</span></span></li>
-            <li><code lang="en">/rename</code><code lang="de">/umbenennen</code><span><span lang="en">Consistent, meaningful file names</span><span lang="de">Einheitliche, sprechende Dateinamen</span></span></li>
-            <li><code lang="en">/duplicates</code><code lang="de">/duplikate</code><span><span lang="en">Find duplicate files</span><span lang="de">Doppelte Dateien finden</span></span></li>
-            <li><code lang="en">/largest</code><code lang="de">/groß</code><span><span lang="en">Biggest files and space hogs</span><span lang="de">Größte Dateien und Platzfresser</span></span></li>
-            <li><code lang="en">/sort-by-date</code><code lang="de">/sortieren</code><span><span lang="en">Photos and downloads into date folders</span><span lang="de">Fotos und Downloads nach Datum</span></span></li>
-            <li><code lang="en">/find</code><code lang="de">/finde</code><span><span lang="en">Find a file by its content</span><span lang="de">Datei nach Inhalt finden</span></span></li>
-          </ul>
-        </div>
-        <div class="sgroup">
-          <h3>Code</h3>
-          <ul>
-            <li><code lang="en">/explain</code><code lang="de">/erklären</code><span><span lang="en">Explain code step by step</span><span lang="de">Code Schritt für Schritt erklären</span></span></li>
-            <li><code>/commit</code><span><span lang="en">Commit message from your changes</span><span lang="de">Commit-Nachricht aus den Änderungen</span></span></li>
-            <li><code>/review</code><span><span lang="en">Bugs, risks, improvements</span><span lang="de">Fehler, Risiken, Verbesserungen</span></span></li>
-            <li><code>/fix</code><span><span lang="en">Find and fix a bug</span><span lang="de">Fehler finden und beheben</span></span></li>
-            <li><code>/tests</code><span><span lang="en">Write tests</span><span lang="de">Tests schreiben</span></span></li>
-            <li><code lang="en">/security</code><code lang="de">/sicherheit</code><span><span lang="en">Check for security holes</span><span lang="de">Sicherheitslücken prüfen</span></span></li>
-          </ul>
-        </div>
-        <div class="sgroup">
-          <h3><span lang="en">Writing</span><span lang="de">Schreiben</span></h3>
-          <ul>
-            <li><code lang="en">/proofread</code><code lang="de">/korrigieren</code><span><span lang="en">Fix spelling and grammar</span><span lang="de">Rechtschreibung und Grammatik</span></span></li>
-            <li><code lang="en">/shorter</code><code lang="de">/kürzer</code><span><span lang="en">Shorten, keep the core</span><span lang="de">Kürzen, Kern behalten</span></span></li>
-            <li><code lang="en">/translate</code><code lang="de">/übersetzen</code><span><span lang="en">Translate a text</span><span lang="de">Text übersetzen</span></span></li>
-            <li><code>/email</code><span><span lang="en">Draft an email</span><span lang="de">E-Mail formulieren</span></span></li>
-            <li><code lang="en">/reply</code><code lang="de">/antwort</code><span><span lang="en">Answer a message</span><span lang="de">Auf eine Nachricht antworten</span></span></li>
-            <li><code lang="en">/cover-letter</code><code lang="de">/bewerbung</code><span><span lang="en">Job application letter</span><span lang="de">Anschreiben für eine Bewerbung</span></span></li>
-          </ul>
-        </div>
-        <div class="sgroup">
-          <h3><span lang="en">Learning</span><span lang="de">Lernen</span></h3>
-          <ul>
-            <li><code lang="en">/eli5</code><code lang="de">/einfach</code><span><span lang="en">Explained like you are five</span><span lang="de">Wie für ein Kind erklärt</span></span></li>
-            <li><code>/quiz</code><span><span lang="en">Quiz questions on a topic</span><span lang="de">Quizfragen zum Thema</span></span></li>
-            <li><code lang="en">/study-plan</code><code lang="de">/lernplan</code><span><span lang="en">Make a study plan</span><span lang="de">Lernplan erstellen</span></span></li>
-            <li><code lang="en">/pros-cons</code><code lang="de">/pro-contra</code><span><span lang="en">Weigh pros and cons</span><span lang="de">Vor- und Nachteile abwägen</span></span></li>
-            <li><code lang="en">/ideas</code><code lang="de">/ideen</code><span><span lang="en">Brainstorm ideas</span><span lang="de">Ideen sammeln</span></span></li>
-            <li><code lang="en">/fact-check</code><code lang="de">/faktencheck</code><span><span lang="en">Check a claim</span><span lang="de">Aussage prüfen</span></span></li>
-          </ul>
-        </div>
-        <div class="sgroup">
-          <h3><span lang="en">Data</span><span lang="de">Daten</span></h3>
-          <ul>
-            <li><code>/csv</code><span><span lang="en">Analyse CSV or Excel</span><span lang="de">CSV oder Excel auswerten</span></span></li>
-            <li><code lang="en">/table</code><code lang="de">/tabelle</code><span><span lang="en">Turn text into a table</span><span lang="de">Text als Tabelle</span></span></li>
-            <li><code>/json</code><span><span lang="en">Check and explain JSON</span><span lang="de">JSON prüfen und erklären</span></span></li>
-            <li><code lang="en">/calculate</code><code lang="de">/rechnen</code><span><span lang="en">Calculate step by step</span><span lang="de">Schritt für Schritt rechnen</span></span></li>
-            <li><code>/budget</code><span><span lang="en">List up costs</span><span lang="de">Kosten aufstellen</span></span></li>
-            <li><code>/sql</code><span><span lang="en">Write an SQL query</span><span lang="de">SQL-Abfrage schreiben</span></span></li>
-          </ul>
-        </div>
-        <div class="sgroup">
-          <h3><span lang="en">Images &amp; more</span><span lang="de">Bilder &amp; mehr</span></h3>
-          <ul>
-            <li><code lang="en">/image-prompt</code><code lang="de">/bild</code><span><span lang="en">Prompt for the image AI</span><span lang="de">Prompt für die Bild-KI</span></span></li>
-            <li><code>/alt-text</code><span><span lang="en">Image description for accessibility</span><span lang="de">Bildbeschreibung für Barrierefreiheit</span></span></li>
-            <li><code lang="en">/summarize</code><code lang="de">/zusammenfassen</code><span><span lang="en">Summarise the selected files</span><span lang="de">Markierte Dateien zusammenfassen</span></span></li>
-            <li><code lang="en">/overview</code><code lang="de">/bericht</code><span><span lang="en">Overview of a folder</span><span lang="de">Überblick über den Ordner</span></span></li>
-            <li><code lang="en">/docs</code><code lang="de">/doku</code><span><span lang="en">Write documentation</span><span lang="de">Dokumentation schreiben</span></span></li>
-            <li><code>/readme</code><span><span lang="en">README for a project</span><span lang="de">README für ein Projekt</span></span></li>
-          </ul>
-        </div>
-      </div>
-      <p class="skill-note reveal" lang="en">Add your own skills in a small JSON file – name, description, prompt.</p>
-      <p class="skill-note reveal" lang="de">Eigene Skills legst du in einer kleinen JSON-Datei an – Name, Beschreibung, Prompt.</p>
-    </div>
-  </section>
 
   <!-- ── Plugins ── -->
   <section id="plugins">
     <div class="wrap">
-      <div class="head reveal">
+      <div class="head">
         <h2 class="display" lang="en">Your commands.<br><span class="blue">Right in the menu.</span></h2>
         <h2 class="display" lang="de">Deine Befehle.<br><span class="blue">Direkt im Menü.</span></h2>
         <p lang="en">A small <code>plugin.json</code> adds your own commands to the right-click menu and the command palette – run any program or script with the selected files.</p>
         <p lang="de">Eine kleine <code>plugin.json</code> fügt dem Rechtsklick-Menü und der Befehlspalette eigene Befehle hinzu – jedes Programm oder Skript mit den markierten Dateien.</p>
       </div>
-      <div class="plugin-cols reveal">
+      <div class="plugin-cols">
         <div>
           <ul class="checks" lang="en">
             <li>Placeholders for files, names, extensions and the current folder</li>
@@ -853,74 +724,31 @@ footer a:hover { color: var(--text); }
     </div>
   </section>
 
-  <!-- ── Anpassen ── -->
-  <section id="customize">
-    <div class="wrap">
-      <div class="head reveal">
-        <h2 class="display" lang="en">Make it yours.<br><span class="blue">Down to the corners.</span></h2>
-        <h2 class="display" lang="de">Mach es zu deinem.<br><span class="blue">Bis in die Ecken.</span></h2>
-        <p lang="en">Size, density, corners, accent colour and font – change them in the settings and see the result instantly. Try the colours here:</p>
-        <p lang="de">Größe, Zeilenhöhe, Ecken, Akzentfarbe und Schrift – in den Einstellungen ändern und sofort sehen. Probier die Farben hier aus:</p>
-      </div>
-      <div class="custom-grid reveal">
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-palette"/></svg></span><span lang="en">Accent colour</span><span lang="de">Akzentfarbe</span></h3>
-          <p lang="en">Your own colour for selection, buttons and highlights – or the theme's.</p><p lang="de">Eigene Farbe für Auswahl, Knöpfe und Markierungen – oder die des Themes.</p>
-          <div class="swatches" id="swatches" aria-label="Accent colour">
-            <button class="swatch" style="background:#4f8eff" data-c="#4f8eff" aria-pressed="true" title="Blue"></button>
-            <button class="swatch" style="background:#22c55e" data-c="#22c55e" aria-pressed="false" title="Green"></button>
-            <button class="swatch" style="background:#f59e0b" data-c="#f59e0b" aria-pressed="false" title="Amber"></button>
-            <button class="swatch" style="background:#ef4444" data-c="#ef4444" aria-pressed="false" title="Red"></button>
-            <button class="swatch" style="background:#a855f7" data-c="#a855f7" aria-pressed="false" title="Purple"></button>
-            <button class="swatch" style="background:#ec4899" data-c="#ec4899" aria-pressed="false" title="Pink"></button>
-            <button class="swatch" style="background:#14b8a6" data-c="#14b8a6" aria-pressed="false" title="Teal"></button>
-          </div>
-        </div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-zoom"/></svg></span><span lang="en">Interface size</span><span lang="de">Größe der Oberfläche</span></h3>
-          <p lang="en">Everything bigger or smaller – text, icons and spacing.</p><p lang="de">Alles größer oder kleiner – Schrift, Symbole und Abstände.</p>
-          <div class="seg"><span>90 %</span><span class="on">100 %</span><span>110 %</span><span>125 %</span><span>150 %</span></div>
-        </div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-rows"/></svg></span><span lang="en">Row height</span><span lang="de">Zeilenhöhe</span></h3>
-          <p lang="en">Compact for many files, generous for touch screens.</p><p lang="de">Kompakt für viele Dateien, großzügig für Touchscreens.</p>
-          <div class="seg"><span lang="en">Compact</span><span lang="de">Kompakt</span><span class="on">Normal</span><span lang="en">Generous</span><span lang="de">Großzügig</span></div>
-        </div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-square"/></svg></span><span lang="en">Corners</span><span lang="de">Ecken</span></h3>
-          <p lang="en">Square, normal or round – windows, menus and buttons.</p><p lang="de">Eckig, normal oder rund – Fenster, Menüs und Knöpfe.</p>
-          <div class="seg"><span lang="en">Square</span><span lang="de">Eckig</span><span class="on">Normal</span><span lang="en">Round</span><span lang="de">Rund</span></div>
-        </div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-text"/></svg></span><span lang="en">Font</span><span lang="de">Schrift</span></h3>
-          <p lang="en">Segoe UI, Arial, Calibri, Verdana … or any TTF/OTF file you like.</p><p lang="de">Segoe UI, Arial, Calibri, Verdana … oder jede TTF/OTF-Datei, die du magst.</p>
-        </div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-sliders"/></svg></span><span lang="en">Themes, icons, toolbar</span><span lang="de">Themes, Icons, Leiste</span></h3>
-          <p lang="en">Colour themes, three icon sets, your own toolbar buttons and a key for every command.</p><p lang="de">Farbthemen, drei Icon-Sets, eigene Knöpfe in der Schnellleiste und eine Taste für jeden Befehl.</p>
-        </div>
-      </div>
-    </div>
-  </section>
 
   <!-- ── Mehr ── -->
   <section id="more">
     <div class="wrap">
-      <div class="head reveal">
+      <div class="head">
         <h2 class="display" lang="en">Small things.<br><span class="blue">Big time savers.</span></h2>
         <h2 class="display" lang="de">Kleine Dinge.<br><span class="blue">Viel gesparte Zeit.</span></h2>
       </div>
-      <div class="grid3 reveal">
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-cloud"/></svg></span><span lang="en">Cloud drives</span><span lang="de">Cloud-Laufwerke</span></h3><p lang="en">Google Drive, OneDrive, iCloud, Dropbox and more as a drive – with live sync and a cloud recycle bin.</p><p lang="de">Google Drive, OneDrive, iCloud, Dropbox und mehr als Laufwerk – mit Live-Abgleich und Cloud-Papierkorb.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-share"/></svg></span><span lang="en">Share</span><span lang="de">Teilen</span></h3><p lang="en">To phones on your Wi-Fi via LocalSend, to WhatsApp or as a link – no detours.</p><p lang="de">An Handys im WLAN per LocalSend, an WhatsApp oder per Link – ohne Umweg.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-archive"/></svg></span><span lang="en">Archives</span><span lang="de">Archive</span></h3><p lang="en">Open, extract and create ZIP, 7z, RAR, TAR, GZ, XZ and ZST.</p><p lang="de">ZIP, 7z, RAR, TAR, GZ, XZ, ZST öffnen, entpacken und packen.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-printer"/></svg></span><span lang="en">Printing</span><span lang="de">Drucken</span></h3><p lang="en">Print PDFs and images with live preview, page selection and black &amp; white.</p><p lang="de">PDFs und Bilder drucken, mit Live-Vorschau, Seitenauswahl und Schwarz-Weiß.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-file"/></svg></span><span lang="en">PDF tools</span><span lang="de">PDF-Werkzeuge</span></h3><p lang="en">View pages, copy text (with OCR too), turn documents into PDF.</p><p lang="de">Seiten ansehen, Text kopieren (auch per Texterkennung), Dokumente in PDF umwandeln.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-home"/></svg></span><span lang="en">Start page</span><span lang="de">Startseite</span></h3><p lang="en">Quick access, drives, cloud and your own wallpapers at a glance.</p><p lang="de">Schnellzugriff, Laufwerke, Cloud und eigene Hintergrundbilder auf einen Blick.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-palette"/></svg></span><span lang="en">Themes &amp; icons</span><span lang="de">Themes &amp; Icons</span></h3><p lang="en">Light, dark and many colour themes; Material, Catppuccin and VS Code icons.</p><p lang="de">Hell, dunkel und viele Farbthemen; Material-, Catppuccin- und VS-Code-Icons.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-keyboard"/></svg></span><span lang="en">Keyboard shortcuts</span><span lang="de">Tastenkürzel</span></h3><p lang="en">Every command can get its own key – freely assignable, with conflict check.</p><p lang="de">Jeder Befehl mit eigener Taste – frei belegbar, mit Konfliktprüfung.</p></div>
-        <div class="card"><h3><span class="ic"><svg class="i"><use href="#i-git"/></svg></span>Git</h3><p lang="en">Status per file, branches and commits right in the file list.</p><p lang="de">Status je Datei, Zweige und Commits direkt in der Dateiliste.</p></div>
+      <div class="facts">
+        <div class="fact"><h3><span lang="en">Cloud drives</span><span lang="de">Cloud-Laufwerke</span></h3><p lang="en">Google Drive, OneDrive, iCloud, Dropbox and more as a drive – with live sync and a cloud recycle bin.</p><p lang="de">Google Drive, OneDrive, iCloud, Dropbox und mehr als Laufwerk – mit Live-Abgleich und Cloud-Papierkorb.</p></div>
+        <div class="fact"><h3><span lang="en">Share</span><span lang="de">Teilen</span></h3><p lang="en">To phones on your Wi-Fi via LocalSend, to WhatsApp or as a link – no detours.</p><p lang="de">An Handys im WLAN per LocalSend, an WhatsApp oder per Link – ohne Umweg.</p></div>
+        <div class="fact"><h3><span lang="en">Archives</span><span lang="de">Archive</span></h3><p lang="en">Open, extract and create ZIP, 7z, RAR, TAR, GZ, XZ and ZST.</p><p lang="de">ZIP, 7z, RAR, TAR, GZ, XZ, ZST öffnen, entpacken und packen.</p></div>
+        <div class="fact"><h3><span lang="en">Printing</span><span lang="de">Drucken</span></h3><p lang="en">Print PDFs and images with live preview, page selection and black &amp; white.</p><p lang="de">PDFs und Bilder drucken, mit Live-Vorschau, Seitenauswahl und Schwarz-Weiß.</p></div>
+        <div class="fact"><h3><span lang="en">PDF tools</span><span lang="de">PDF-Werkzeuge</span></h3><p lang="en">View pages, copy text (with OCR too), turn documents into PDF.</p><p lang="de">Seiten ansehen, Text kopieren (auch per Texterkennung), Dokumente in PDF umwandeln.</p></div>
+        <div class="fact"><h3><span lang="en">Start page</span><span lang="de">Startseite</span></h3><p lang="en">Quick access, drives, cloud and your own wallpapers at a glance.</p><p lang="de">Schnellzugriff, Laufwerke, Cloud und eigene Hintergrundbilder auf einen Blick.</p></div>
+        <div class="fact"><h3><span lang="en">Themes &amp; icons</span><span lang="de">Themes &amp; Icons</span></h3><p lang="en">Light, dark and many colour themes; Material, Catppuccin and VS Code icons.</p><p lang="de">Hell, dunkel und viele Farbthemen; Material-, Catppuccin- und VS-Code-Icons.</p></div>
+        <div class="fact"><h3><span lang="en">Keyboard shortcuts</span><span lang="de">Tastenkürzel</span></h3><p lang="en">Every command can get its own key – freely assignable, with conflict check.</p><p lang="de">Jeder Befehl mit eigener Taste – frei belegbar, mit Konfliktprüfung.</p></div>
+        <div class="fact"><h3>Git</h3><p lang="en">Status per file, branches and commits right in the file list.</p><p lang="de">Status je Datei, Zweige und Commits direkt in der Dateiliste.</p></div>
       </div>
 
-      <div class="head reveal" style="margin-top:96px">
+      <div class="head" style="margin-top:96px">
         <h2 class="display" lang="en">Foldex vs.<br><span class="blue">Windows Explorer.</span></h2>
         <h2 class="display" lang="de">Foldex und der<br><span class="blue">Windows-Explorer.</span></h2>
       </div>
-      <div class="table-scroll reveal">
+      <div class="table-scroll">
         <table class="compare">
           <thead><tr><th><span lang="en">Feature</span><span lang="de">Funktion</span></th><th>Foldex</th><th>Explorer</th></tr></thead>
           <tbody>
@@ -943,7 +771,7 @@ footer a:hover { color: var(--text); }
   <!-- ── Fragen ── -->
   <section id="faq">
     <div class="wrap">
-      <div class="head reveal">
+      <div class="head">
         <h2 class="display" lang="en">Questions?<br><span class="blue">Answers.</span></h2>
         <h2 class="display" lang="de">Fragen?<br><span class="blue">Antworten.</span></h2>
       </div>
@@ -983,7 +811,7 @@ footer a:hover { color: var(--text); }
       </div>
 
       <!-- ── Abschluss ── -->
-      <div class="final reveal" id="download">
+      <div class="final" id="download">
         <img src="img/logo.png" alt="">
         <h2 class="display" lang="en">Free, and ready in a minute.<br><span class="blue">Get Foldex.</span></h2>
         <h2 class="display" lang="de">Kostenlos und in einer Minute startklar.<br><span class="blue">Hol dir Foldex.</span></h2>
@@ -1007,10 +835,10 @@ footer a:hover { color: var(--text); }
             <a class="btn" href="https://github.com/xJetouss/Foldex/releases/latest/download/Foldex-Android.apk"><svg class="i"><use href="#i-download"/></svg>APK</a>
           </div>
         </div>
-        <p class="req">Version 0.9.12 · <a href="https://github.com/xJetouss/Foldex/releases"><span lang="en">All versions</span><span lang="de">Alle Versionen</span></a></p>
+        <p class="req">Version 0.9.13 · <a href="https://github.com/xJetouss/Foldex/releases"><span lang="en">All versions</span><span lang="de">Alle Versionen</span></a></p>
       </div>
 
-      <div class="contact reveal">
+      <div class="contact">
         <div>
           <h3 lang="en">Questions, feedback, ideas?</h3><h3 lang="de">Fragen, Feedback, Ideen?</h3>
           <p lang="en">Write me – I read every message.</p><p lang="de">Schreib mir – ich lese jede Nachricht.</p>
@@ -1023,7 +851,7 @@ footer a:hover { color: var(--text); }
 
 <footer>
   <div class="wrap">
-    <span>Foldex 0.9.12 · <a href="mailto:jetouss@tssnt.dev">jetouss@tssnt.dev</a> · <span lang="en">Screenshots show a sample folder.</span><span lang="de">Bildschirmfotos zeigen einen Beispielordner.</span></span>
+    <span>Foldex 0.9.13 · <a href="mailto:jetouss@tssnt.dev">jetouss@tssnt.dev</a> · <span lang="en">Screenshots show a sample folder.</span><span lang="de">Bildschirmfotos zeigen einen Beispielordner.</span></span>
     <nav>
       <a href="https://github.com/xJetouss/Foldex">GitHub</a>
       <a href="https://github.com/xJetouss/Foldex/releases"><span lang="en">Versions</span><span lang="de">Versionen</span></a>
@@ -1131,14 +959,6 @@ footer a:hover { color: var(--text); }
   document.addEventListener('click', e => { if (!e.target.closest('#dl')) setDl(false); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && dlOpen()) { setDl(false); dlMore.focus(); } });
 
-  // Akzentfarbe ausprobieren (wie in Foldex: Einstellungen → Darstellung)
-  $$('.swatch').forEach(b => b.addEventListener('click', () => {
-    $$('.swatch').forEach(o => o.setAttribute('aria-pressed', o === b));
-    root.style.setProperty('--blue', b.dataset.c);
-    root.style.setProperty('--blue-2', b.dataset.c);
-    root.style.setProperty('--btn', b.dataset.c);
-    root.style.setProperty('--btn-hover', b.dataset.c);
-  }));
 
   // Menü auf schmalen Bildschirmen
   const nav = $('#nav'), menu = $('#menu');
@@ -1297,9 +1117,6 @@ footer a:hover { color: var(--text); }
   lb.addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
   lb.addEventListener('touchend', e => { if (tx === null) return; const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 50) show(cur + (dx < 0 ? 1 : -1)); tx = null; });
 
-  // sanftes Einblenden
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
-  $$('.reveal').forEach(el => io.observe(el));
 
   applyTheme();
   applyLang();
