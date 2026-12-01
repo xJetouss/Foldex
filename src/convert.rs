@@ -86,9 +86,9 @@ pub fn class_name(c: Class) -> &'static str {
 /// Programm suchen: PATH und die üblichen Installationsorte (winget, Scoop, Chocolatey, C:\ffmpeg) – so wird
 /// ein frisch per winget installiertes ffmpeg auch ohne geänderten PATH gefunden.
 fn find_tool(name: &str) -> Option<PathBuf> {
-    // Android: ffmpeg/ffprobe liegen in der APK als lib<name>.so im Ordner der nativen Bibliotheken
+    // Android: ffmpeg/ffprobe lädt Foldex beim ersten Gebrauch als Paket nach (runtimes.rs)
     #[cfg(target_os = "android")]
-    return crate::android::native_lib_dir().map(|d| d.join(format!("lib{name}.so"))).filter(|p| p.is_file());
+    return crate::runtimes::file("ffmpeg", &format!("lib{name}.so"));
     #[allow(unreachable_code)]
     if let Some(p) = crate::editors::which(name) {
         return Some(p);
@@ -131,16 +131,12 @@ pub fn ffprobe() -> Option<PathBuf> {
 
 /// Befehl ohne Konsolenfenster.
 pub fn quiet(prog: &Path) -> Command {
-    let mut c = Command::new(prog);
+    // Android: über den Lader des Systems, Bibliotheken (libavcodec.so …) aus dem Paketordner
+    let mut c = crate::runtimes::command(prog);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000);
-    }
-    // Android: das mitgelieferte ffmpeg findet seine Bibliotheken (libavcodec.so …) im selben Ordner
-    #[cfg(target_os = "android")]
-    if let Some(d) = prog.parent().filter(|_| prog.file_name().is_some_and(|n| n.to_string_lossy().starts_with("lib"))) {
-        c.env("LD_LIBRARY_PATH", d);
     }
     c
 }

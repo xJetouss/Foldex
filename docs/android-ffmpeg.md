@@ -6,12 +6,14 @@ Audio- und Videoeditor sowie das Transkribieren.
 
 ## Wie es eingebunden ist
 
-- Android lässt Apps nur Programme aus dem Ordner der nativen Bibliotheken ausführen (W^X). ffmpeg und ffprobe
-  liegen deshalb als `libffmpeg.so` und `libffprobe.so` (echte ausführbare Dateien, nur so benannt) neben ihren
-  Bibliotheken in `lib/<abi>/` der APK. `extract_native_libs = true` sorgt dafür, dass Android sie bei der
-  Installation entpackt.
-- Foldex fragt den Ordner über JNI ab (`ApplicationInfo.nativeLibraryDir`, `android::native_lib_dir`) und startet
-  ffmpeg mit `LD_LIBRARY_PATH` auf diesen Ordner (`convert::quiet`).
+- ffmpeg ist **nicht in der APK** (die bleibt ~27 MB). Foldex lädt es beim ersten Start im Hintergrund als Paket
+  `ffmpeg-<abi>.zip` aus dem GitHub-Release `android-runtime-1` und übernimmt es nur, wenn die SHA-256-Prüfsumme
+  stimmt (`src/runtimes.rs`). Genauso, aber erst beim ersten Gebrauch: `llama` (Textmodelle), `sd` (Bilder
+  erzeugen), `onnx` (Bildeditor-KI). Die Dateien liegen schreibgeschützt im privaten App-Ordner
+  (`files/runtime/<paket>`).
+- Android (ab 10) erlaubt Apps nicht, Programme aus dem eigenen Datenordner direkt zu starten (W^X). Foldex startet
+  sie deshalb über den Lader des Systems: `/system/bin/linker64 libffmpeg.so …` mit `LD_LIBRARY_PATH` auf den
+  Paketordner (`runtimes::command`). ONNX Runtime lädt Foldex als Bibliothek (dlopen).
 - H.264/H.265 kodiert das Telefon selbst (MediaCodec über das NDK, `-ndk_async 1`). Lehnt das Gerät den
   Hardware-Encoder ab oder liefert er kein Bild, wiederholt Foldex die Umwandlung mit dem eingebauten MPEG-4-Encoder.
   `convert::adapt_encoders` ersetzt dafür die Desktop-Encoder (libx264, libvorbis …).
@@ -24,11 +26,11 @@ Audio- und Videoeditor sowie das Transkribieren.
 
 `tools/android-ffmpeg.sh` (Linux oder WSL; braucht `curl make nasm unzip pkg-config meson ninja`; `JOBS=2` begrenzt die Last) lädt NDK r28c, ffmpeg 9.1,
 LAME 3.100, Opus 1.5.2 und dav1d 1.5.5 von den offiziellen Seiten und legt die Dateien nach `android/runtime_libs/<abi>/`
-(arm64-v8a, x86_64). `tools/build-android.bat` ruft das Skript über WSL auf, wenn `libffmpeg.so` fehlt.
+(arm64-v8a, x86_64). Danach packt `python tools/android-packs.py <Ordner>` die Pakete und gibt die Prüfsummen für `src/runtimes.rs` aus;
+die ZIPs kommen in einen neuen Release `android-runtime-<N>` (und `BASE` in runtimes.rs zeigt darauf).
 Der Ordner ist nicht im Repository (gitignored).
 
-Größe (entpackt, gestrippt): arm64-v8a ≈ 23 MB, x86_64 ≈ 29 MB. Die APK (beide ABIs) wächst von 26,6 MB auf 49,9 MB.
-Auf dem Telefon (arm64) belegt die installierte App rund 23 MB mehr.
+Größe: Download arm64-v8a ≈ 10 MB (entpackt ≈ 23 MB), x86_64 ≈ 12 MB. Die APK selbst bleibt ~27 MB.
 
 ## Lizenz
 

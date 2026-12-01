@@ -71,6 +71,7 @@ mod tools;
 mod plugins;
 #[cfg(target_os = "android")]
 mod android;
+mod runtimes;
 mod ui;
 
 use eframe::egui::{
@@ -1640,6 +1641,9 @@ impl App {
         icons.set_system(st.sys_icons, &ctx);
         icons.set_theme(matico::Set::from_key(&st.icon_set));
         icons.thumbs = st.img_thumbs;
+        // Android: ffmpeg (Video/Audio) gleich im Hintergrund nachladen; KI-Pakete erst beim ersten Gebrauch
+        runtimes::set_ctx(&ctx);
+        runtimes::ensure("ffmpeg");
         boot("Einstellungen, Themes, Symbole");
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let mut starts = launch.paths.clone();
@@ -11441,6 +11445,7 @@ impl App {
 
     fn ui_status(&mut self, ui: &mut egui::Ui) {
         let th = self.th;
+        let rt_status = runtimes::status();
         let txt = {
             let t = &mut self.tabs[self.cur];
             let a = t.active;
@@ -11473,6 +11478,11 @@ impl App {
                         .size(12.5)
                         .color(th.sub),
                 );
+            }
+            // Android: Zusatzpakete (ffmpeg, KI) werden geladen
+            if let Some(t) = &rt_status {
+                ui.spinner();
+                ui.label(egui::RichText::new(t).size(12.5).color(th.sub));
             }
             update_ui(ui, th, &self.updater, &self.update_quit, true);
             for j in &self.jobs {

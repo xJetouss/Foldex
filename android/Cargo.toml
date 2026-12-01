@@ -108,11 +108,6 @@ package = "dev.tssnt.foldex"
 resources = "res"
 apk_name = "Foldex"
 build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
-# ffmpeg/ffprobe (LGPL-Build, siehe tools/android-ffmpeg.sh) mit ihren Bibliotheken: landen in lib/<abi>/ der APK
-# zusätzliche Bibliotheken je ABI (runtime_libs/arm64-v8a, runtime_libs/x86_64): lokale KI – llama-server und
-# sd-cli als lib*.so (Android führt Programme nur aus dem Bibliotheksordner der App aus) und ONNX Runtime.
-# Bauen mit tools/build-android-ai.sh (nicht im Repo)
-runtime_libs = "runtime_libs"
 
 [package.metadata.android.sdk]
 min_sdk_version = 26
@@ -120,9 +115,6 @@ target_sdk_version = 34
 
 [package.metadata.android.application]
 label = "Foldex"
-# native Bibliotheken bei der Installation entpacken: nur so liegt libffmpeg.so als ausführbare Datei im
-# nativeLibraryDir (Android erlaubt Apps nur dort, eigene Programme zu starten)
-extract_native_libs = true
 icon = "@mipmap/ic_launcher"
 theme = "@style/FoldexTheme"
 

@@ -136,10 +136,10 @@ pub fn dir() -> PathBuf {
 }
 
 fn target(a: &Asset) -> PathBuf {
-    // Android: ONNX Runtime kommt mit der APK (Bibliotheksordner der App)
+    // Android: ONNX Runtime als Paket (runtimes.rs), beim ersten Gebrauch geladen
     #[cfg(target_os = "android")]
     if a.kind == Kind::OrtZip {
-        return crate::localllm::native_dir().unwrap_or_default().join("libonnxruntime.so");
+        return crate::runtimes::dir("onnx").join("libonnxruntime.so");
     }
     dir().join(a.file)
 }
@@ -147,6 +147,7 @@ fn target(a: &Asset) -> PathBuf {
 fn have(a: &Asset) -> bool {
     match a.kind {
         Kind::ExeZip => esrgan_exe().is_some(),
+        Kind::OrtZip if cfg!(target_os = "android") => crate::runtimes::ready("onnx") && target(a).is_file(),
         _ => target(a).is_file(),
     }
 }
@@ -181,7 +182,7 @@ pub const UNSUPPORTED: &str = "Lokale KI gibt es bisher nur für Windows (x64) u
 
 /// Windows (x64): fertige Pakete; Android: ONNX Runtime in der APK
 pub fn supported() -> bool {
-    cfg!(all(windows, target_arch = "x86_64")) || (cfg!(target_os = "android") && have(&ORT))
+    cfg!(all(windows, target_arch = "x86_64")) || cfg!(target_os = "android")
 }
 
 // ───────────────────────── Fortschritt ─────────────────────────
@@ -361,6 +362,10 @@ fn download(a: &Asset, p: &Progress) -> Result<(), String> {
     let _one = ONE.lock().map_err(|_| "Download gesperrt".to_string())?;
     if have(a) {
         return Ok(());
+    }
+    // Android: ONNX Runtime aus dem eigenen Paket (mit Prüfsumme)
+    if cfg!(target_os = "android") && a.kind == Kind::OrtZip {
+        return crate::runtimes::fetch("onnx", &|f, t| p.set(f, t));
     }
     let d = dir();
     std::fs::create_dir_all(&d).map_err(|e| format!("Ordner {}: {e}", d.display()))?;

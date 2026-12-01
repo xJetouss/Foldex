@@ -27,23 +27,8 @@ if not defined CARGO_APK_RELEASE_KEYSTORE if exist "%USERPROFILE%\.android\debug
 )
 rem Icons und Themes liegen im Hauptordner – fürs Android-Projekt verlinken
 if not exist "android\assets" mklink /J "android\assets" "assets" >nul
-rem ffmpeg/ffprobe (LGPL) fuer die APK: einmal ueber WSL bauen (tools\android-ffmpeg.sh, dauert einige Minuten)
-if not exist "android\runtime_libs\arm64-v8a\libffmpeg.so" (
-    echo ffmpeg fuer Android wird gebaut ^(WSL^) ...
-    wsl --cd "%CD%" -- bash tools/android-ffmpeg.sh
-    if not exist "android\runtime_libs\arm64-v8a\libffmpeg.so" (
-        echo FEHLER: ffmpeg fuer Android fehlt ^(tools\android-ffmpeg.sh unter Linux/WSL ausfuehren^).
-        exit /b 1
-    )
-)
-rem Lokale KI (llama.cpp, stable-diffusion.cpp, ONNX Runtime) als .so – einmal bauen, dauert eine Weile.
-rem Git Bash ausdrücklich (ein nacktes „bash“ ist unter Windows oft WSL): liegt neben git.exe unter ..\bin
-if not exist "android\runtime_libs\arm64-v8a\libllama-server.so" (
-    set "GITBASH="
-    if exist "%ProgramFiles%\Git\bin\bash.exe" set "GITBASH=%ProgramFiles%\Git\bin\bash.exe"
-    for %%g in (git.exe) do if not "%%~$PATH:g"=="" if exist "%%~dp$PATH:g..\bin\bash.exe" set "GITBASH=%%~dp$PATH:g..\bin\bash.exe"
-    call :aibuild || exit /b 1
-)
+rem ffmpeg und die lokale KI sind nicht in der APK: Foldex laedt sie beim ersten Gebrauch nach
+rem (Pakete: python tools\android-packs.py, Bauen: tools\android-ffmpeg.sh, tools\build-android-ai.sh)
 set "VER="
 for /f "tokens=3" %%v in ('findstr /b /c:"version = " Cargo.toml') do if not defined VER set "VER=%%~v"
 pushd android
@@ -57,17 +42,4 @@ popd
 if not exist dist mkdir dist
 copy /y "android\target\release\apk\Foldex.apk" "dist\Foldex-Android.apk" >nul || exit /b 1
 echo Fertig: dist\Foldex-Android.apk
-exit /b 0
-
-:aibuild
-if not defined GITBASH (
-    echo FEHLER: Git Bash nicht gefunden ^(fuer tools/build-android-ai.sh^).
-    exit /b 1
-)
-echo Lokale KI fuer Android wird gebaut ^(einmalig, dauert eine Weile^) ...
-"%GITBASH%" tools/build-android-ai.sh
-if errorlevel 1 (
-    echo FEHLER: tools/build-android-ai.sh fehlgeschlagen ^(braucht NDK und CMake aus dem Android-SDK^).
-    exit /b 1
-)
 exit /b 0

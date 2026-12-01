@@ -137,29 +137,14 @@ fn image_dir() -> PathBuf {
     root().join("image")
 }
 
-/// Android: Ordner mit den Bibliotheken der App (nativeLibraryDir). Nur von dort darf Android Programme
-/// ausführen (W^X) – llama-server, sd-cli und ONNX Runtime liegen deshalb als lib*.so in der APK
-/// (`tools/build-android-ai.sh`). Gefunden über die eigene libfoldex.so in /proc/self/maps.
-#[cfg(target_os = "android")]
-pub fn native_dir() -> Option<PathBuf> {
-    static D: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    D.get_or_init(|| {
-        let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
-        let lib = maps.lines().filter_map(|l| l.split_whitespace().nth(5)).find(|p| p.ends_with("/libfoldex.so"))?;
-        Some(Path::new(lib).parent()?.to_path_buf())
-    })
-    .clone()
-}
-
 /// Android: mitgeliefertes Programm statt Download (nur llama.cpp und stable-diffusion.cpp, nur CPU)
 #[cfg(target_os = "android")]
 fn android_exe(r: &Runtime) -> Option<PathBuf> {
-    let name = match r.folder {
-        "llama.cpp" => "libllama-server.so",
-        "sd.cpp" => "libsd-cli.so",
-        _ => return None,
-    };
-    Some(native_dir()?.join(name)).filter(|p| p.is_file())
+    match r.folder {
+        "llama.cpp" => crate::runtimes::file("llama", "libllama-server.so"),
+        "sd.cpp" => crate::runtimes::file("sd", "libsd-cli.so"),
+        _ => None,
+    }
 }
 
 /// Programm finden (auch in einem Unterordner des Pakets)
@@ -223,7 +208,8 @@ pub fn incomplete(r: &Runtime) -> bool {
 
 pub fn supported() -> bool {
     // Android: Programme kommen mit der APK (arm64 und x86_64), gerechnet wird auf dem Prozessor
-    cfg!(all(windows, target_arch = "x86_64")) || (cfg!(target_os = "android") && llama_exe().is_some())
+    // Android: llama.cpp und stable-diffusion.cpp lädt Foldex beim ersten Gebrauch nach (runtimes.rs)
+    cfg!(all(windows, target_arch = "x86_64")) || cfg!(target_os = "android")
 }
 
 // ───────────────────────── Katalog ─────────────────────────
@@ -774,8 +760,13 @@ fn human_secs(s: f64) -> String {
 }
 
 pub fn install_runtime(r: &'static Runtime) {
-    // Android: nichts zu laden – entweder in der APK oder (Whisper, rclone, CUDA) gar nicht verfügbar
+    // Android: llama.cpp/stable-diffusion.cpp als Paket (runtimes.rs); Whisper, rclone, CUDA gibt es dort nicht
     if cfg!(target_os = "android") {
+        match r.folder {
+            "llama.cpp" => crate::runtimes::ensure("llama"),
+            "sd.cpp" => crate::runtimes::ensure("sd"),
+            _ => {}
+        }
         return;
     }
     let dir = root().join(r.folder);
@@ -1645,6 +1636,9 @@ pub fn prepare(base: &str, model: &str) -> Result<(), String> {
         let _ = s.child.wait();
         *g = None;
     }
+    // Android: beim ersten Mal das Paket mit llama-server laden (wenige MB) und darauf warten
+    #[cfg(target_os = "android")]
+    crate::runtimes::fetch("llama", &|_, _| {})?;
     let exe = llama_exe().ok_or("llama.cpp fehlt – in Einstellungen → Lokale Modelle installieren")?;
     let path = installed_text().into_iter().find(|(stem, _, _)| stem == model).map(|t| t.1).ok_or_else(|| format!("Lokales Modell „{model}“ ist nicht installiert"))?;
     // erst mit Grafikkarte, wenn das scheitert (zu wenig Grafikspeicher) auf dem Prozessor
@@ -1653,7 +1647,7 @@ pub fn prepare(base: &str, model: &str) -> Result<(), String> {
     let tries: &[bool] = if cfg!(target_os = "android") { &[false] } else { &[true, false] };
     for &gpu in tries {
         let log = std::fs::File::create(log_path()).map_err(|e| e.to_string())?;
-        let mut c = Command::new(&exe);
+        let mut c = crate::runtimes::command(&exe);
         lib_path(&mut c, &exe);
         c.current_dir(exe.parent().unwrap_or(Path::new(".")))
             .arg("-m")
@@ -1808,7 +1802,7 @@ pub fn transcribe(wav: &Path) -> Result<String, String> {
     let model = stt_ready().ok_or("Spracheingabe ist nicht eingerichtet")?;
     let exe = exe(&WHISPER).ok_or("whisper.cpp fehlt")?;
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-    let mut c = Command::new(&exe);
+    let mut c = crate::runtimes::command(&exe);
         lib_path(&mut c, &exe);
     c.current_dir(exe.parent().unwrap_or(Path::new(".")))
         .arg("-m")
@@ -1890,6 +1884,8 @@ pub fn generate(req: &GenReq, out_dir: &Path, p: &Progress) -> Result<Vec<PathBu
             (v, extra, neg)
         }
     };
+    #[cfg(target_os = "android")]
+    crate::runtimes::fetch("sd", &|_, _| {})?;
     let exe = sd_exe().ok_or("stable-diffusion.cpp fehlt – in Einstellungen → Lokale Modelle installieren")?;
     std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
     let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
@@ -1897,7 +1893,7 @@ pub fn generate(req: &GenReq, out_dir: &Path, p: &Progress) -> Result<Vec<PathBu
     for i in 0..req.count.max(1) {
         p.check()?;
         let file = unique(out_dir, &format!("KI-Bild_{stamp}{}", if req.count > 1 { format!("_{}", i + 1) } else { String::new() }));
-        let mut c = Command::new(&exe);
+        let mut c = crate::runtimes::command(&exe);
         lib_path(&mut c, &exe);
         c.current_dir(exe.parent().unwrap_or(Path::new(".")));
         for (flag, path) in &files {
@@ -2102,6 +2098,8 @@ pub fn edit_image(m: &EditModel, img: &image::RgbaImage, prompt: &str, seed: i64
     if !m.installed() {
         return Err(format!("{} ist noch nicht vollständig geladen", m.name));
     }
+    #[cfg(target_os = "android")]
+    crate::runtimes::fetch("sd", &|_, _| {})?;
     let exe = sd_exe().ok_or("stable-diffusion.cpp fehlt – in Einstellungen → Lokale Modelle installieren")?;
     let (w, h) = img.dimensions();
     let k = (1024.0 / w.max(h) as f32).min(1.0);
@@ -2120,7 +2118,7 @@ pub fn edit_image(m: &EditModel, img: &image::RgbaImage, prompt: &str, seed: i64
             }
         }
         image::imageops::resize(&flat, sw, sh, image::imageops::FilterType::Lanczos3).save(&inp).map_err(|e| e.to_string())?;
-        let mut c = Command::new(&exe);
+        let mut c = crate::runtimes::command(&exe);
         lib_path(&mut c, &exe);
         c.current_dir(exe.parent().unwrap_or(Path::new(".")));
         c.arg(m.fam.main_flag()).arg(m.path());

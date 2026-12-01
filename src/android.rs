@@ -527,19 +527,3 @@ pub fn pdf_render(path: &std::path::Path, page: u32, w: u32) -> Result<(usize, u
     })
 }
 
-/// Ordner der nativen Bibliotheken der App (ApplicationInfo.nativeLibraryDir). Nur dort darf eine App eigene
-/// Programme ausführen – ffmpeg und ffprobe liegen deshalb als `libffmpeg.so`/`libffprobe.so` darin.
-pub fn native_lib_dir() -> Option<std::path::PathBuf> {
-    static D: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
-    D.get_or_init(|| {
-        with_env(|env, activity| {
-            let info = env.call_method(activity, "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;", &[])?.l()?;
-            let dir = env.get_field(&info, "nativeLibraryDir", "Ljava/lang/String;")?.l()?;
-            let s: String = env.get_string(&jni::objects::JString::from(dir))?.into();
-            Ok(std::path::PathBuf::from(s))
-        })
-        .ok()
-        .filter(|d| d.is_dir())
-    })
-    .clone()
-}
