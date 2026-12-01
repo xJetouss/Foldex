@@ -1821,7 +1821,10 @@ impl ImageEditor {
             }
         });
         if c.upscale > 1 {
-            ui.checkbox(&mut c.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+            // Android: ein Modell für alles (Real-ESRGAN General), keine Anime-Variante
+            if !cfg!(target_os = "android") {
+                ui.checkbox(&mut c.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+            }
         }
         if c.bg != Bg::Keep {
             ui.label(egui::RichText::new(if self.mask.is_some() { "Hintergrund = alles außer dem ausgewählten Objekt" } else { "Hintergrund wird automatisch erkannt (oder vorher mit „Objekte auswählen“ festlegen)" }).size(11.0).color(th.sub));
@@ -1850,7 +1853,9 @@ impl ImageEditor {
             }
         });
         self.chain.upscale = f;
-        ui.checkbox(&mut self.chain.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+        if !cfg!(target_os = "android") {
+            ui.checkbox(&mut self.chain.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+        }
         let fits = self.w.max(self.h) * f <= 16384;
         if !fits {
             ui.label(egui::RichText::new(crate::i18n::tr("Zu groß (höchstens 16384 px je Seite)")).size(11.0).color(th.danger));
@@ -1946,7 +1951,7 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if on {
-                        if edicons::labeled(ui, th, E::Trash, "Entfernen", "Modell löschen (wird bei Bedarf neu geladen)", running.is_none(), false).clicked() {
+                        if !localai::builtin(a) && edicons::labeled(ui, th, E::Trash, "Entfernen", "Modell löschen (wird bei Bedarf neu geladen)", running.is_none(), false).clicked() {
                             set_msg = Some(match localai::uninstall(a) {
                                 Ok(()) => (false, format!("{} entfernt", a.name)),
                                 Err(e) => (true, e),

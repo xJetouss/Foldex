@@ -248,6 +248,11 @@ pub fn installed(a: &Asset) -> bool {
     have(a)
 }
 
+/// fest in der App enthalten (Android: ONNX Runtime) – nicht einzeln entfernbar
+pub fn builtin(a: &Asset) -> bool {
+    cfg!(target_os = "android") && a.kind == Kind::OrtZip
+}
+
 /// belegter Platz auf der Platte
 pub fn disk_size(a: &Asset) -> u64 {
     fn walk(p: &std::path::Path) -> u64 {
@@ -258,6 +263,10 @@ pub fn disk_size(a: &Asset) -> u64 {
         }
     }
     let mut n = walk(&target(a));
+    if a.kind == Kind::ModelZip {
+        // Gewichte liegen neben dem Modell
+        n += walk(&target(a).with_extension("data"));
+    }
     if a.kind == Kind::OrtZip {
         // weitere DLLs aus dem Paket
         n += std::fs::read_dir(dir()).map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("onnxruntime_")).map(|e| walk(&e.path())).sum()).unwrap_or(0);
@@ -267,8 +276,9 @@ pub fn disk_size(a: &Asset) -> u64 {
 
 /// Modell löschen. Die ONNX-Runtime-DLL ist nach Benutzung bis zum Neustart gesperrt.
 pub fn uninstall(a: &Asset) -> Result<(), String> {
-    if cfg!(target_os = "android") && a.kind == Kind::OrtZip {
-        return Err("ONNX Runtime gehört zur App und lässt sich nicht einzeln entfernen".into());
+    // Android: ONNX Runtime gehört zur App – nichts zu löschen
+    if builtin(a) {
+        return Ok(());
     }
     unload();
     let t = target(a);
