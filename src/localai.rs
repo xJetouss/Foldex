@@ -27,6 +27,9 @@ enum Kind {
     OrtZip,
     /// Real-ESRGAN-Paket: alles in einen eigenen Ordner
     ExeZip,
+    /// ONNX-Modell im ZIP (Modell und Gewichte nebeneinander) – flach in den KI-Ordner
+    #[allow(dead_code)]
+    ModelZip,
 }
 
 pub struct Asset {
@@ -81,6 +84,17 @@ pub static LAMA: Asset = Asset {
     mb: 208,
     kind: Kind::File,
 };
+// Android: kein Vulkan-Programm möglich (W^X) – dort das kompakte Real-ESRGAN General x4v3 als ONNX-Modell
+// (Qualcomm AI Hub, BSD-3) über ONNX Runtime
+#[cfg(target_os = "android")]
+pub static ESRGAN: Asset = Asset {
+    name: "Real-ESRGAN (Hochskalieren)",
+    url: "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/real_esrgan_general_x4v3/releases/v0.67.0/real_esrgan_general_x4v3-onnx-float.zip",
+    file: "real_esrgan_general_x4v3.onnx",
+    mb: 5,
+    kind: Kind::ModelZip,
+};
+#[cfg(not(target_os = "android"))]
 pub static ESRGAN: Asset = Asset {
     name: "Real-ESRGAN (Hochskalieren)",
     url: if cfg!(windows) { "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip" } else { "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip" },
@@ -103,7 +117,10 @@ fn assets(n: Need) -> &'static [&'static Asset] {
     static SUBJECT: [&Asset; 2] = [&ORT, &ISNET];
     static OBJECTS: [&Asset; 3] = [&ORT, &SAM_ENC, &SAM_DEC];
     static COLORIZE: [&Asset; 2] = [&ORT, &DEOLDIFY];
+    #[cfg(not(target_os = "android"))]
     static UPSCALE: [&Asset; 1] = [&ESRGAN];
+    #[cfg(target_os = "android")]
+    static UPSCALE: [&Asset; 2] = [&ORT, &ESRGAN];
     static INPAINT: [&Asset; 2] = [&ORT, &LAMA];
     match n {
         Need::Subject => &SUBJECT,
@@ -119,6 +136,11 @@ pub fn dir() -> PathBuf {
 }
 
 fn target(a: &Asset) -> PathBuf {
+    // Android: ONNX Runtime kommt mit der APK (Bibliotheksordner der App)
+    #[cfg(target_os = "android")]
+    if a.kind == Kind::OrtZip {
+        return crate::localllm::native_dir().unwrap_or_default().join("libonnxruntime.so");
+    }
     dir().join(a.file)
 }
 
@@ -155,9 +177,11 @@ pub fn needed(needs: &[Need]) -> Vec<&'static Asset> {
     out
 }
 
-/// Nur unter Windows (x64) gibt es die fertigen Pakete
+pub const UNSUPPORTED: &str = "Lokale KI gibt es bisher nur für Windows (x64) und Android";
+
+/// Windows (x64): fertige Pakete; Android: ONNX Runtime in der APK
 pub fn supported() -> bool {
-    cfg!(all(windows, target_arch = "x86_64"))
+    cfg!(all(windows, target_arch = "x86_64")) || (cfg!(target_os = "android") && have(&ORT))
 }
 
 // ───────────────────────── Fortschritt ─────────────────────────
@@ -199,7 +223,7 @@ pub fn remove_obsolete() {
 pub fn ensure(needs: &[Need], p: &Progress) -> Result<(), String> {
     remove_obsolete();
     if !supported() {
-        return Err("Lokale KI gibt es bisher nur für Windows (x64)".into());
+        return Err(UNSUPPORTED.into());
     }
     for a in missing(needs) {
         download(a, p)?;
@@ -243,8 +267,15 @@ pub fn disk_size(a: &Asset) -> u64 {
 
 /// Modell löschen. Die ONNX-Runtime-DLL ist nach Benutzung bis zum Neustart gesperrt.
 pub fn uninstall(a: &Asset) -> Result<(), String> {
+    if cfg!(target_os = "android") && a.kind == Kind::OrtZip {
+        return Err("ONNX Runtime gehört zur App und lässt sich nicht einzeln entfernen".into());
+    }
     unload();
     let t = target(a);
+    if a.kind == Kind::ModelZip {
+        // Gewichte neben dem Modell
+        let _ = std::fs::remove_file(t.with_extension("data"));
+    }
     let r = if a.kind == Kind::ExeZip { std::fs::remove_dir_all(&t) } else { std::fs::remove_file(&t) };
     if a.kind == Kind::OrtZip {
         if let Ok(rd) = std::fs::read_dir(dir()) {
@@ -280,7 +311,7 @@ pub fn install(list: Vec<&'static Asset>) {
     let (prog, done) = (Progress::default(), Arc::new(Mutex::new(None)));
     let (p, d) = (prog.clone(), done.clone());
     std::thread::spawn(move || {
-        let r = if supported() { list.into_iter().filter(|a| !have(a)).try_for_each(|a| download(a, &p)) } else { Err("Lokale KI gibt es bisher nur für Windows (x64)".into()) };
+        let r = if supported() { list.into_iter().filter(|a| !have(a)).try_for_each(|a| download(a, &p)) } else { Err(UNSUPPORTED.into()) };
         if let Ok(mut d) = d.lock() {
             *d = Some(r);
         }
@@ -370,6 +401,11 @@ fn download(a: &Asset, p: &Progress) -> Result<(), String> {
             } else {
                 None
             }
+        }),
+        Kind::ModelZip => unzip(&tmp, |name| {
+            // nur Modell und Gewichte, ohne Unterordner
+            let file = name.replace('\\', "/").rsplit('/').next().unwrap_or_default().to_string();
+            (file.ends_with(".onnx") || file.ends_with(".data")).then(|| d.join(file))
         }),
         Kind::ExeZip => {
             let root = target(a);
@@ -807,6 +843,9 @@ pub fn lab_to_rgb(l: [f32; 3]) -> [f32; 3] {
 
 pub fn upscale(img: &RgbaImage, factor: u32, drawing: bool, p: &Progress) -> Result<RgbaImage, String> {
     ensure(&[Need::Upscale], p)?;
+    if cfg!(target_os = "android") {
+        return upscale_onnx(img, factor, p);
+    }
     let exe = esrgan_exe().ok_or("Real-ESRGAN fehlt")?;
     let (w, h) = img.dimensions();
     let tmp = std::env::temp_dir().join(format!("foldex_upscale_{}_{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
@@ -861,6 +900,75 @@ pub fn upscale(img: &RgbaImage, factor: u32, drawing: bool, p: &Progress) -> Res
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     res
+}
+
+/// Hochskalieren mit dem ONNX-Modell (Android): feste Kacheln von 128 px mit überlappendem Rand, Ergebnis 4×.
+/// Die Durchsichtigkeit wird mitvergrößert.
+fn upscale_onnx(img: &RgbaImage, factor: u32, p: &Progress) -> Result<RgbaImage, String> {
+    const T: u32 = 128;
+    const PAD: u32 = 12;
+    const S: u32 = 4;
+    let (w, h) = img.dimensions();
+    let step = T - 2 * PAD;
+    let (nx, ny) = (w.div_ceil(step), h.div_ceil(step));
+    let total = (nx * ny) as f32;
+    let mut big = RgbaImage::new(w * S, h * S);
+    let n = (T * T) as usize;
+    let on = (T * S * T * S) as usize;
+    let mut done = 0f32;
+    for ty in 0..ny {
+        for tx in 0..nx {
+            p.check()?;
+            // Kachel mit Rand aus dem Bild (an den Kanten geklemmt)
+            let (x0, y0) = ((tx * step) as i64 - PAD as i64, (ty * step) as i64 - PAD as i64);
+            let mut x = vec![0f32; 3 * n];
+            for j in 0..T {
+                for i in 0..T {
+                    let sx = (x0 + i as i64).clamp(0, w as i64 - 1) as u32;
+                    let sy = (y0 + j as i64).clamp(0, h as i64 - 1) as u32;
+                    let px = img.get_pixel(sx, sy);
+                    let k = (j * T + i) as usize;
+                    for c in 0..3 {
+                        x[c * n + k] = px[c] as f32 / 255.0;
+                    }
+                }
+            }
+            let out = with_session(&ESRGAN, |s| {
+                let name = s.inputs[0].name.clone();
+                let t = Tensor::from_array(([1usize, 3, T as usize, T as usize], x)).map_err(oe)?;
+                let o = s.run(ort::inputs![name => t]).map_err(oe)?;
+                let (_, d) = o[0].try_extract_tensor::<f32>().map_err(oe)?;
+                Ok(d.to_vec())
+            })?;
+            if out.len() < 3 * on {
+                return Err("KI: unerwartete Ausgabe beim Hochskalieren".into());
+            }
+            // nur die Mitte (ohne Rand) übernehmen
+            let (cx0, cy0) = (tx * step * S, ty * step * S);
+            for j in 0..step * S {
+                let dy = cy0 + j;
+                if dy >= h * S {
+                    break;
+                }
+                for i in 0..step * S {
+                    let dx = cx0 + i;
+                    if dx >= w * S {
+                        break;
+                    }
+                    let k = ((j + PAD * S) * T * S + i + PAD * S) as usize;
+                    let a = img.get_pixel(dx / S, dy / S)[3];
+                    let c = |ch: usize| (out[ch * on + k] * 255.0).round().clamp(0.0, 255.0) as u8;
+                    big.put_pixel(dx, dy, Rgba([c(0), c(1), c(2), a]));
+                }
+            }
+            done += 1.0;
+            p.set(done / total, format!("Hochskalieren … {:.0} %", done / total * 100.0));
+        }
+    }
+    if factor != S {
+        big = image::imageops::resize(&big, w * factor, h * factor, image::imageops::FilterType::Lanczos3);
+    }
+    Ok(big)
 }
 
 // ───────────────────────── Bildoperationen mit Masken ─────────────────────────

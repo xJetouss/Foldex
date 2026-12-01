@@ -366,11 +366,13 @@ Link erstellen	Create link
 Liste kopieren	Copy list
 Lokale KI	Local AI
 Lokale KI für den Bildeditor	Local AI for the image editor
+Lokale KI gibt es bisher nur für Windows (x64) und Android	Local AI is so far only available for Windows (x64) and Android
 Lokale Modelle	Local models
 Lokale Modelle – statt LM Studio	Local models – instead of LM Studio
 Lädt den neuesten Installer von GitHub, installiert ihn und startet Foldex neu	Downloads the newest installer from GitHub, installs it and restarts Foldex
 Lädt ein vorhandenes Repository in einen neuen Unterordner von diesem Ordner.	Downloads an existing repository into a new subfolder of this folder.
 Länge vorher → nachher	Length before → after
+läuft auf diesem Gerät (Prozessor)	runs on this device (processor)
 Löschen	Delete
 Löschen (Papierkorb)	Delete (recycle bin)
 Markierten Text kopieren	Copy selected text
@@ -453,6 +455,7 @@ Ohne KI	Without AI
 Ohne Konto und Anmeldung – der Link wird gleich kopiert. Jeder mit dem Link kann die Datei laden.	No account, no sign-in – the link is copied right away. Anyone with the link can download the file.
 Ohne Neukodierung – in Sekunden fertig. Geschnitten wird am Schlüsselbild vor dem Anfang: Je nach Video beginnt das Ergebnis etwas (bis einige Sekunden) früher. Nur bei einem Abschnitt ohne weitere Änderungen.	Without re-encoding – done in seconds. The cut is made at the keyframe before the start, so depending on the video the result begins a little (up to a few seconds) earlier. Only for one section without other changes.
 Ohne Schlüssel und ohne Internet:	Without a key and without internet:
+ONNX Runtime gehört zur App und lässt sich nicht einzeln entfernen	ONNX Runtime is part of the app and cannot be removed separately
 Ordner	Folder
 Ordner anzeigen	Show folder
 Ordner und Dateien erstellen	Create folders and files
@@ -646,6 +649,7 @@ Zeichnung / Anime statt Foto	Drawing / anime instead of photo
 Zeichnung/Anime	Drawing/anime
 Zeilenhöhe	Row height
 Zu groß (höchstens 16384 px je Seite)	Too big (at most 16384 px per side)
+zu groß für dieses Gerät	too large for this device
 Zu groß zum Hochskalieren (höchstens 16384 px je Seite)	Too big to upscale (at most 16384 px per side)
 Zufällig	Random
 Zuletzt verwendet	Recent

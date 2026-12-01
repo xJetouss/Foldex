@@ -692,7 +692,8 @@ impl ImageEditor {
                 ui.add_space(4.0);
                 self.histogram(ui, th);
                 ui.add_space(4.0);
-                let ai = !cfg!(target_os = "android");
+                // lokale KI: Windows und Android (Programme und ONNX Runtime in der APK)
+                let ai = true;
                 if ai {
                     section(ui, th, "img_txt", E::Sparkle, "KI-Bearbeitung (Text)", true, |ui| self.text_edit_ui(ui, th));
                 }
@@ -1414,7 +1415,7 @@ impl ImageEditor {
         };
         let miss = localai::missing(&needs);
         if !localai::supported() {
-            self.msg = Some((true, "Lokale KI gibt es bisher nur für Windows (x64)".into()));
+            self.msg = Some((true, crate::i18n::tr(localai::UNSUPPORTED).into()));
         } else if !miss.is_empty() {
             self.ai_ask = Some((task, miss));
         } else {
