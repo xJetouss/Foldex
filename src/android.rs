@@ -525,6 +525,7 @@ pub fn pdf_render(path: &std::path::Path, page: u32, w: u32) -> Result<(usize, u
         env.call_method(&bmp, "recycle", "()V", &[])?;
         Ok((w as usize, h as usize, buf))
     })
+}
 
 /// Ordner der nativen Bibliotheken der App (ApplicationInfo.nativeLibraryDir). Nur dort darf eine App eigene
 /// Programme ausführen – ffmpeg und ffprobe liegen deshalb als `libffmpeg.so`/`libffprobe.so` darin.

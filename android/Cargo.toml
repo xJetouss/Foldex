@@ -2,7 +2,7 @@
 # Bauen:  cd android && cargo apk build --release      (siehe tools/build-android.bat)
 [package]
 name = "foldex-android"
-version = "0.9.13"
+version = "0.9.14"
 edition = "2021"
 build = "../build.rs"
 publish = false
