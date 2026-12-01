@@ -35,6 +35,10 @@ const MIN_CUSTOM: f32 = 0.05;
 const MAX_SPEED: f32 = 16.0;
 /// so lange gedrückt halten, bis 2× greift
 const HOLD: Duration = Duration::from_millis(400);
+/// Bedienung per Finger (Android): größere Bedienelemente
+pub const TOUCH: bool = cfg!(target_os = "android");
+/// Vollbild: Bedienleiste so lange nach der letzten Bewegung bzw. dem letzten Tippen sichtbar
+const FS_HIDE: Duration = Duration::from_millis(2500);
 const QUALITIES: [u32; 6] = [1440, 1080, 720, 480, 360, 240];
 /// Länge eines Wellenform-Abschnitts in Sekunden
 pub const WAVE_BLOCK: f64 = 0.02;
@@ -399,6 +403,8 @@ pub struct Player {
     subs: Option<(PathBuf, Option<std::time::SystemTime>, Vec<crate::transcribe::Cue>)>,
     pub subs_on: bool,
     subs_look: Option<Instant>,
+    /// Touch-Vollbild: zuletzt per Doppeltippen gesprungen (−1 = zurück, +1 = vor) – kurz als Hinweis gezeigt
+    seek_flash: Option<(i8, Instant)>,
 }
 
 impl Player {
@@ -480,6 +486,7 @@ impl Player {
             subs: None,
             subs_on: true,
             subs_look: None,
+            seek_flash: None,
         }
     }
 
@@ -860,14 +867,43 @@ impl Player {
             ui.put(Rect::from_center_size(r.center(), vec2(24.0, 24.0)), egui::Spinner::new().color(Color32::from_gray(200)));
         }
         let resp = ui.interact(r, ui.id().with("pl_video"), Sense::click());
+        // Touch im Vollbild wie bei Video-Apps üblich: Tippen blendet die Leiste ein/aus, Doppeltippen links/rechts
+        // springt 10 s zurück/vor, in der Mitte Pause
+        let touch_fs = TOUCH && self.fullscreen;
         if self.hold_boost(ui, &resp) {
             // Gedrückthalten = 2×, kein Klick
         } else if resp.double_clicked() {
-            if !self.pip {
+            if touch_fs {
+                let x = resp.interact_pointer_pos().map_or(r.center().x, |p| p.x);
+                let third = r.width() / 3.0;
+                let dir: i8 = if x < r.left() + third { -1 } else if x > r.right() - third { 1 } else { 0 };
+                if dir == 0 {
+                    self.toggle();
+                } else {
+                    let to = (self.pos() + 10.0 * dir as f64).clamp(0.0, (self.info.duration - 0.5).max(0.0));
+                    self.seek(to);
+                    self.seek_flash = Some((dir, Instant::now()));
+                }
+            } else if !self.pip {
                 self.fullscreen = !self.fullscreen;
             }
         } else if resp.clicked() {
-            self.toggle();
+            if touch_fs {
+                self.last_move = if self.last_move.elapsed() < FS_HIDE { Instant::now().checked_sub(FS_HIDE * 2).unwrap_or(self.last_move) } else { Instant::now() };
+            } else {
+                self.toggle();
+            }
+        }
+        if let Some((dir, at)) = self.seek_flash {
+            if at.elapsed() < Duration::from_millis(700) {
+                let c = pos2(if dir < 0 { r.left() + r.width() / 6.0 } else { r.right() - r.width() / 6.0 }, r.center().y);
+                let p = ui.painter();
+                p.circle_filled(c, 44.0, Color32::from_black_alpha(140));
+                p.text(c, egui::Align2::CENTER_CENTER, if dir < 0 { "−10 s" } else { "+10 s" }, FontId::proportional(17.0), Color32::WHITE);
+                ui.ctx().request_repaint_after(Duration::from_millis(50));
+            } else {
+                self.seek_flash = None;
+            }
         }
         self.boost_badge(ui, r);
         self.load_subs();
@@ -944,13 +980,17 @@ impl Player {
         let p = ui.painter().clone();
         let mid = r.center().y;
         let mut x = r.left();
+        // Touch (Android): größere Schaltflächen und Schrift, kein Lautstärkeregler (dafür gibt es die Lautstärketasten)
+        let touch = TOUCH;
+        let k = if touch { 1.4 } else { 1.0 };
+        let (btn, step) = (28.0 * k, 34.0 * k);
         // Abspielen/Pause
-        let b = Rect::from_center_size(pos2(x + 16.0, mid), vec2(32.0, 32.0));
+        let b = Rect::from_center_size(pos2(x + 16.0 * k, mid), vec2(32.0 * k, 32.0 * k));
         let resp = ui.interact(b, ui.id().with("pl_play"), Sense::click());
         if resp.hovered() {
-            p.circle_filled(b.center(), 16.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
+            p.circle_filled(b.center(), 16.0 * k, if dark { Color32::from_white_alpha(40) } else { th.hover });
         }
-        let ic = Rect::from_center_size(b.center(), vec2(14.0, 14.0));
+        let ic = Rect::from_center_size(b.center(), vec2(14.0 * k, 14.0 * k));
         if self.paused {
             play_icon(&p, ic.translate(vec2(1.5, 0.0)), fg);
         } else {
@@ -959,37 +999,39 @@ impl Player {
         if resp.on_hover_text(if self.paused { "Abspielen (Leertaste)" } else { "Pause (Leertaste)" }).clicked() {
             self.toggle();
         }
-        x += 38.0;
+        x += 38.0 * k;
         // Platz einteilen, damit auch in einer schmalen Vorschau nichts überlappt: reicht er nicht, wird zuerst
         // der Lautstärkeregler zum Symbol (Mausrad darauf ändert die Lautstärke), dann die Zeit kürzer
         // (nur aktuelle Zeit), zuletzt entfällt sie – die Zeitleiste behält immer mindestens 50 px
         let cur = self.drag.unwrap_or_else(|| self.pos());
-        let buttons = 1 + usize::from(self.info.has_video && !self.fullscreen) + usize::from(self.info.has_video && !self.pip) + usize::from(self.info.has_video && self.has_subs());
-        let room = r.right() - x - buttons as f32 * 34.0;
-        let width = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), FontId::monospace(11.5), sub).size().x);
+        let buttons = 1 + usize::from(self.info.has_video && !self.fullscreen) + usize::from(self.info.has_video && !self.pip && !touch) + usize::from(self.info.has_video && self.has_subs());
+        let room = r.right() - x - buttons as f32 * step;
+        let font = FontId::monospace(if touch { 13.5 } else { 11.5 });
+        let width = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), font.clone(), sub).size().x);
         let full = if self.info.duration > 0.0 { format!("{} / {}", hms(cur), hms(self.info.duration)) } else { hms(cur) };
         let short = hms(cur);
         const TRACK: f32 = 50.0;
         const VOL_FULL: f32 = 101.0;
-        const VOL_ICON: f32 = 38.0;
-        let (time, slider) = if room >= width(&full) + 12.0 + TRACK + VOL_FULL {
+        let vol_icon = 38.0 * k;
+        let (time, slider) = if !touch && room >= width(&full) + 12.0 + TRACK + VOL_FULL {
             (Some(full), true)
-        } else if room >= width(&full) + 12.0 + TRACK + VOL_ICON {
+        } else if room >= width(&full) + 12.0 + TRACK + vol_icon {
             (Some(full), false)
-        } else if room >= width(&short) + 12.0 + TRACK + VOL_ICON {
+        } else if room >= width(&short) + 12.0 + TRACK + vol_icon {
             (Some(short), false)
         } else {
             (None, false)
         };
         if let Some(time) = time {
-            let g = ui.fonts(|f| f.layout_no_wrap(time, FontId::monospace(11.5), sub));
+            let g = ui.fonts(|f| f.layout_no_wrap(time, font.clone(), sub));
             p.galley(pos2(x, mid - g.size().y / 2.0), g.clone(), sub);
             x += g.size().x + 12.0;
         }
         // rechts: Vollbild, Lautstärke
         let mut right = r.right();
         // Bild-in-Bild: schwebendes Fenster bzw. zurück in die Vorschau (nicht aus dem Vollbild heraus)
-        if self.info.has_video && !self.fullscreen {
+        // (auf dem Telefon nicht: dort ist kein Platz für ein schwebendes Fenster neben der Liste)
+        if self.info.has_video && !self.fullscreen && !touch {
             let pb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
             let resp = ui.interact(pb, ui.id().with("pl_pip"), Sense::click());
             if resp.hovered() || self.pip {
@@ -1002,25 +1044,25 @@ impl Player {
             right -= 34.0;
         }
         if self.info.has_video && !self.pip {
-            let fb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
+            let fb = Rect::from_center_size(pos2(right - btn / 2.0, mid), vec2(btn, btn));
             let resp = ui.interact(fb, ui.id().with("pl_fs"), Sense::click());
             if resp.hovered() {
                 p.rect_filled(fb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
             }
-            fullscreen_icon(&p, Rect::from_center_size(fb.center(), vec2(14.0, 14.0)), fg, self.fullscreen);
+            fullscreen_icon(&p, Rect::from_center_size(fb.center(), vec2(14.0 * k, 14.0 * k)), fg, self.fullscreen);
             if resp.on_hover_text(if self.fullscreen { "Vollbild verlassen (Esc)" } else { "Vollbild (F, Doppelklick)" }).clicked() {
                 self.fullscreen = !self.fullscreen;
             }
-            right -= 34.0;
+            right -= step;
         }
         // Untertitel ein/aus (nur wenn eine .srt/.vtt daneben liegt)
         if self.info.has_video && self.has_subs() {
-            let cb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
+            let cb = Rect::from_center_size(pos2(right - btn / 2.0, mid), vec2(btn, btn));
             let resp = ui.interact(cb, ui.id().with("pl_cc"), Sense::click());
             if resp.hovered() {
                 p.rect_filled(cb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
             }
-            let cr = Rect::from_center_size(cb.center(), vec2(20.0, 14.0));
+            let cr = Rect::from_center_size(cb.center(), vec2(20.0 * k, 14.0 * k));
             let col = if self.subs_on { fg } else { sub };
             if self.subs_on {
                 p.rect_filled(cr, 3.0, col);
@@ -1032,15 +1074,15 @@ impl Player {
             if resp.on_hover_text(if self.subs_on { "Untertitel ausblenden (C)" } else { "Untertitel einblenden (C)" }).clicked() {
                 self.subs_on = !self.subs_on;
             }
-            right -= 34.0;
+            right -= step;
         }
         // Einstellungen: Qualität (Video) und Geschwindigkeit
-        let gb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
+        let gb = Rect::from_center_size(pos2(right - btn / 2.0, mid), vec2(btn, btn));
         let resp = ui.interact(gb, ui.id().with("pl_gear"), Sense::click());
         if resp.hovered() || self.menu {
             p.rect_filled(gb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
         }
-        gear_icon(&p, Rect::from_center_size(gb.center(), vec2(15.0, 15.0)), fg);
+        gear_icon(&p, Rect::from_center_size(gb.center(), vec2(15.0 * k, 15.0 * k)), fg);
         if self.speed != 1.0 {
             // aktuelle Geschwindigkeit als kleines Abzeichen
             p.text(gb.right_bottom() + vec2(1.0, 1.0), egui::Align2::RIGHT_BOTTOM, speed_label(self.speed), FontId::proportional(8.5), th.accent);
@@ -1051,7 +1093,7 @@ impl Player {
         if self.menu {
             self.settings_menu(ui, th, gb);
         }
-        right -= 34.0;
+        right -= step;
         // Lautstärkeregler (bei wenig Platz nur das Lautsprechersymbol)
         let vol_w = if slider { 64.0 } else { 0.0 };
         let vr = Rect::from_min_max(pos2(right - vol_w, mid - 8.0), pos2(right - 4.0, mid + 8.0));
@@ -1069,7 +1111,7 @@ impl Player {
             p.circle_filled(pos2(line.left() + line.width() * shown, mid), if resp.hovered() || resp.dragged() { 6.0 } else { 4.5 }, fg);
             resp.on_hover_text(format!("Lautstärke {} % (↑/↓)", (self.volume * 100.0).round()));
         }
-        let sb = Rect::from_center_size(pos2(vr.left() - if slider { 16.0 } else { 13.0 }, mid), vec2(26.0, 26.0));
+        let sb = Rect::from_center_size(pos2(vr.left() - if slider { 16.0 } else { 13.0 * k }, mid), vec2(26.0 * k, 26.0 * k));
         let resp = ui.interact(sb, ui.id().with("pl_mute"), Sense::click());
         if resp.hovered() {
             p.rect_filled(sb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
@@ -1081,7 +1123,7 @@ impl Player {
                 self.apply_volume();
             }
         }
-        speaker_icon(&p, Rect::from_center_size(sb.center(), vec2(15.0, 15.0)), fg, if self.muted { 0.0 } else { self.volume });
+        speaker_icon(&p, Rect::from_center_size(sb.center(), vec2(15.0 * k, 15.0 * k)), fg, if self.muted { 0.0 } else { self.volume });
         let tip = if slider {
             if self.muted { "Ton an (M)".to_string() } else { "Stumm (M)".to_string() }
         } else {
@@ -1095,7 +1137,9 @@ impl Player {
         // Zeitleiste – in der Leiste, oder bei sehr wenig Platz als schmale Linie über die ganze Breite am oberen Rand
         let inline = right - x > 30.0;
         if self.info.duration > 0.0 {
-            let tr = if inline { Rect::from_min_max(pos2(x, mid - 9.0), pos2(right, mid + 9.0)) } else { Rect::from_min_max(pos2(r.left() + 6.0, r.top() - 1.0), pos2(r.right() - 6.0, r.top() + 5.0)) };
+            // Touch: höherer Greifbereich, damit der Finger die Zeitleiste sicher trifft
+            let grip = if touch { 18.0 } else { 9.0 };
+            let tr = if inline { Rect::from_min_max(pos2(x, mid - grip), pos2(right, mid + grip)) } else { Rect::from_min_max(pos2(r.left() + 6.0, r.top() - 1.0), pos2(r.right() - 6.0, r.top() + 5.0)) };
             let mid = tr.center().y;
             let resp = ui.interact(tr, ui.id().with("pl_seek"), Sense::click_and_drag());
             let dur = self.info.duration;
@@ -1112,13 +1156,24 @@ impl Player {
                 }
             }
             let frac = (cur / self.info.duration).clamp(0.0, 1.0) as f32;
-            let h = if resp.hovered() || resp.dragged() { 6.0 } else { 4.0 };
+            let h = if resp.hovered() || resp.dragged() || touch { 6.0 } else { 4.0 };
             let line = Rect::from_min_max(pos2(tr.left(), mid - h / 2.0), pos2(tr.right(), mid + h / 2.0));
             p.rect_filled(line, h / 2.0, track);
             p.rect_filled(Rect::from_min_max(line.min, pos2(line.left() + line.width() * frac, line.bottom())), h / 2.0, th.accent);
-            if resp.hovered() || resp.dragged() {
-                p.circle_filled(pos2(line.left() + line.width() * frac, mid), 7.0, fg);
-                if let Some(hp) = resp.hover_pos() {
+            if resp.hovered() || resp.dragged() || touch {
+                p.circle_filled(pos2(line.left() + line.width() * frac, mid), if touch && resp.dragged() { 11.0 } else { 7.0 }, fg);
+                // Touch: beim Ziehen die Zielzeit über dem Daumen zeigen (der Finger verdeckt die Zeitanzeige)
+                if touch {
+                    if let Some(t) = self.drag {
+                        let tx = line.left() + line.width() * (t / dur).clamp(0.0, 1.0) as f32;
+                        let g = ui.fonts(|f| f.layout_no_wrap(hms(t), FontId::proportional(15.0), Color32::WHITE));
+                        let pill = Rect::from_center_size(pos2(tx, tr.top() - 26.0), g.size() + vec2(18.0, 10.0));
+                        let pill = pill.translate(vec2((r.left() - pill.left()).max(0.0) + (r.right() - pill.right()).min(0.0), 0.0));
+                        let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.id().with("pl_seek_tip")));
+                        lp.rect_filled(pill, 8.0, Color32::from_black_alpha(200));
+                        lp.galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
+                    }
+                } else if let Some(hp) = resp.hover_pos() {
                     let t = at(hp);
                     egui::show_tooltip_at_pointer(ui.ctx(), ui.layer_id(), ui.id().with("pl_tip"), |ui| {
                         ui.label(hms(t));
@@ -1315,23 +1370,47 @@ impl Player {
         egui::Area::new(egui::Id::new("pl_fullscreen")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
             ui.set_min_size(screen.size());
             ui.painter().rect_filled(screen, 0.0, Color32::BLACK);
+            if TOUCH {
+                // Android: der Bildschirmbereich endet vor Status- und Gestenleiste – dahinter ebenfalls schwarz
+                let mut bg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("pl_fullscreen")));
+                bg.set_clip_rect(Rect::EVERYTHING);
+                bg.rect_filled(screen.expand(400.0), 0.0, Color32::BLACK);
+            }
             self.video(ui, screen);
             // Bedienleiste: immer sichtbar, solange pausiert ist; während der Wiedergabe bei jeder Mausbewegung
             // (egal wo) und erst nach 2,5 s ohne Bewegung ausgeblendet (offenes Menü, gedrückte Maustaste oder
             // Maus über der Leiste halten sie)
+            // Touch: kein Mauszeiger – die Leiste kommt per Tippen (siehe `video`), Bedienen der Leiste hält sie offen
+            let bar_h = if TOUCH { 86.0 } else { 64.0 };
             let (moved, down, at) = ui.input(|i| (i.pointer.delta() != egui::Vec2::ZERO, i.pointer.any_down(), i.pointer.hover_pos()));
-            if moved || down {
+            let over_bar = at.is_some_and(|p| p.y >= screen.bottom() - bar_h - 26.0);
+            if if TOUCH { down && over_bar && self.last_move.elapsed() < FS_HIDE } else { moved || down } {
                 self.last_move = Instant::now();
             }
-            let over_bar = at.is_some_and(|p| p.y >= screen.bottom() - 90.0);
-            let recent = self.last_move.elapsed() < Duration::from_millis(2500);
-            let show = self.paused || self.ended || self.menu || self.speed_drag.is_some() || recent || down || over_bar;
+            let recent = self.last_move.elapsed() < FS_HIDE;
+            let show = self.paused || self.ended || self.menu || self.speed_drag.is_some() || recent || (!TOUCH && (down || over_bar));
             if show {
-                let bar = Rect::from_min_max(pos2(screen.left(), screen.bottom() - 64.0), screen.max);
+                // Touch: große Abspiel-/Pausentaste in der Bildmitte
+                if TOUCH {
+                    let c = Rect::from_center_size(screen.center(), vec2(76.0, 76.0));
+                    let resp = ui.interact(c, ui.id().with("pl_center"), Sense::click());
+                    ui.painter().circle_filled(c.center(), 38.0, Color32::from_black_alpha(if resp.is_pointer_button_down_on() { 200 } else { 140 }));
+                    let ic = Rect::from_center_size(c.center(), vec2(28.0, 28.0));
+                    if self.paused {
+                        play_icon(ui.painter(), ic.translate(vec2(3.0, 0.0)), Color32::WHITE);
+                    } else {
+                        pause_icon(ui.painter(), ic, Color32::WHITE);
+                    }
+                    if resp.clicked() {
+                        self.toggle();
+                        self.last_move = Instant::now();
+                    }
+                }
+                let bar = Rect::from_min_max(pos2(screen.left(), screen.bottom() - bar_h), screen.max);
                 ui.painter().rect_filled(bar, 0.0, Color32::from_black_alpha(170));
                 let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 ui.painter().text(pos2(bar.left() + 20.0, bar.top() - 10.0), egui::Align2::LEFT_BOTTOM, name, FontId::proportional(14.0), Color32::from_white_alpha(200));
-                self.controls(ui, th, bar.shrink2(vec2(20.0, 14.0)), true);
+                self.controls(ui, th, bar.shrink2(if TOUCH { vec2(16.0, 18.0) } else { vec2(20.0, 14.0) }), true);
                 // nach Ablauf der Zeit ausblenden, auch ohne weiteres Ereignis
                 ui.ctx().request_repaint_after(Duration::from_millis(300));
             } else if !recent {

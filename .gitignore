@@ -25,3 +25,6 @@ android/assets
 # Linux- und Android-Pakete kommen nur in die GitHub-Releases (zu groß fürs Repo)
 dist/Foldex-Linux-x86_64.tar.gz
 dist/Foldex-Android.apk
+
+# Android: mitgelieferte Programme/Bibliotheken (ffmpeg, lokale KI) – werden per Skript gebaut
+android/runtime_libs/

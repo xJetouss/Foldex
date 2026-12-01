@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 fn to_wav(src: &Path) -> Result<PathBuf, String> {
     let out = std::env::temp_dir().join(format!("foldex-stt-{}-{}.wav", std::process::id(), now_ms()));
     if let Some(ff) = crate::convert::ffmpeg() {
-        let mut c = Command::new(ff);
+        let mut c = crate::convert::quiet(&ff);
         c.args(["-y", "-v", "error", "-i"]).arg(src).args(["-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"]).arg(&out).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         hide(&mut c);
         let o = c.output().map_err(|e| format!("ffmpeg: {e}"))?;

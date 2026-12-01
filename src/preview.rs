@@ -200,13 +200,8 @@ fn color_image(img: &image::DynamicImage) -> egui::ColorImage {
 }
 
 fn run(cmd: &str, args: &[&std::ffi::OsStr]) -> Option<Vec<u8>> {
-    let mut c = std::process::Command::new(cmd);
+    let mut c = convert::quiet(Path::new(cmd));
     c.args(args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000);
-    }
     let o = c.output().ok()?;
     o.status.success().then_some(o.stdout)
 }
@@ -1117,7 +1112,8 @@ impl Preview {
     /// Audio/Video: Bild bzw. Cover und Wellenform, darunter immer die Bedienleiste des Players. Der Player
     /// steht sofort bereit (angehalten); abgespielt wird über die Leiste oder einen Klick ins Bild.
     fn media_ui(&mut self, ui: &mut egui::Ui, th: &Theme, p: &Path, info: &media::Info, avail: egui::Vec2) -> Option<PreviewOut> {
-        const BAR: f32 = 36.0;
+        // Steuerleiste; auf dem Telefon höher (Fingerbedienung)
+        const BAR: f32 = if media::TOUCH { 52.0 } else { 36.0 };
         let w = avail.x;
         if self.pip_out && self.player.is_none() {
             // läuft im Bild-in-Bild-Fenster: Standbild und „zurückholen“
