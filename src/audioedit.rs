@@ -666,6 +666,7 @@ impl AudioEditor {
         if codec.last() == Some(&"-b:a") {
             tail.push(br);
         }
+        let tail = crate::convert::adapt_encoders_str(tail);
         let (tx, rx) = mpsc::channel();
         let final_dst = dst.clone();
         std::thread::spawn(move || {

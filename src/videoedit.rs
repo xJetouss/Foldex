@@ -436,7 +436,7 @@ impl VideoEditor {
                 }
             });
             egui::ComboBox::from_id_salt("vid_fmt").selected_text(FORMATS.iter().find(|f| f.0 == self.format).map_or("", |f| f.1)).show_ui(ui, |ui| {
-                for (e, n) in FORMATS {
+                for (e, n) in FORMATS.iter().filter(|f| crate::convert::target_encodable(f.0)) {
                     ui.selectable_value(&mut self.format, e.to_string(), *n);
                 }
             });
@@ -637,12 +637,16 @@ impl VideoEditor {
             }
         }
         args.push(tmp.to_string_lossy().into_owned());
+        // fehlende Encoder ersetzen (Android: H.264 über die Hardware)
+        let args = crate::convert::adapt_encoders_str(args);
         let prog = Arc::new(AtomicU32::new(0));
         let (tx, rx) = mpsc::channel();
         let (p2, final_dst) = (prog.clone(), dst.clone());
         std::thread::spawn(move || {
-            let r = (|| -> Result<PathBuf, String> {
-                let mut child = crate::convert::quiet(&ff).args(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg startet nicht: {e}"))?;
+            // Hardware-Encoder (Android) abgelehnt: einmal mit dem eingebauten MPEG-4-Encoder wiederholen
+            let fallback = crate::convert::mediacodec_fallback(&args);
+            let run = |args: &[String]| -> Result<PathBuf, String> {
+                let mut child = crate::convert::quiet(&ff).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg startet nicht: {e}"))?;
                 // Fortschritt: „out_time_us=…“ im Verhältnis zur Länge
                 if let Some(out) = child.stdout.take() {
                     for line in BufReader::new(out).lines().map_while(Result::ok) {
@@ -663,8 +667,15 @@ impl VideoEditor {
                         format!("Datei lässt sich nicht ersetzen: {e}")
                     })?;
                 }
-                Ok(final_dst)
-            })();
+                Ok(final_dst.clone())
+            };
+            let r = match (run(&args), fallback) {
+                (Err(_), Some(again)) => {
+                    p2.store(0, Ordering::Relaxed);
+                    run(&again)
+                }
+                (r, _) => r,
+            };
             let _ = tx.send(r);
         });
         self.job = Some(Job { rx, prog, overwrite });

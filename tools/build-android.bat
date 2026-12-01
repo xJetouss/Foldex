@@ -25,6 +25,15 @@ if not defined CARGO_APK_RELEASE_KEYSTORE if exist "%USERPROFILE%\.android\debug
 )
 rem Icons und Themes liegen im Hauptordner – fürs Android-Projekt verlinken
 if not exist "android\assets" mklink /J "android\assets" "assets" >nul
+rem ffmpeg/ffprobe (LGPL) fuer die APK: einmal ueber WSL bauen (tools\android-ffmpeg.sh, dauert einige Minuten)
+if not exist "android\runtime_libs\arm64-v8a\libffmpeg.so" (
+    echo ffmpeg fuer Android wird gebaut ^(WSL^) ...
+    wsl --cd "%CD%" -- bash tools/android-ffmpeg.sh
+    if not exist "android\runtime_libs\arm64-v8a\libffmpeg.so" (
+        echo FEHLER: ffmpeg fuer Android fehlt ^(tools\android-ffmpeg.sh unter Linux/WSL ausfuehren^).
+        exit /b 1
+    )
+)
 set "VER="
 for /f "tokens=3" %%v in ('findstr /b /c:"version = " Cargo.toml') do if not defined VER set "VER=%%~v"
 pushd android

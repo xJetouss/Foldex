@@ -86,6 +86,10 @@ pub fn class_name(c: Class) -> &'static str {
 /// Programm suchen: PATH und die üblichen Installationsorte (winget, Scoop, Chocolatey, C:\ffmpeg) – so wird
 /// ein frisch per winget installiertes ffmpeg auch ohne geänderten PATH gefunden.
 fn find_tool(name: &str) -> Option<PathBuf> {
+    // Android: ffmpeg/ffprobe liegen in der APK als lib<name>.so im Ordner der nativen Bibliotheken
+    #[cfg(target_os = "android")]
+    return crate::android::native_lib_dir().map(|d| d.join(format!("lib{name}.so"))).filter(|p| p.is_file());
+    #[allow(unreachable_code)]
     if let Some(p) = crate::editors::which(name) {
         return Some(p);
     }
@@ -121,7 +125,7 @@ pub fn ffmpeg() -> Option<PathBuf> {
 
 /// ffprobe liegt normalerweise neben ffmpeg.
 pub fn ffprobe() -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    let exe = if cfg!(windows) { "ffprobe.exe" } else if cfg!(target_os = "android") { "libffprobe.so" } else { "ffprobe" };
     ffmpeg().and_then(|f| f.parent().map(|d| d.join(exe))).filter(|p| p.is_file()).or_else(|| find_tool("ffprobe"))
 }
 
@@ -133,7 +137,82 @@ pub fn quiet(prog: &Path) -> Command {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000);
     }
+    // Android: das mitgelieferte ffmpeg findet seine Bibliotheken (libavcodec.so …) im selben Ordner
+    #[cfg(target_os = "android")]
+    if let Some(d) = prog.parent().filter(|_| prog.file_name().is_some_and(|n| n.to_string_lossy().starts_with("lib"))) {
+        c.env("LD_LIBRARY_PATH", d);
+    }
     c
+}
+
+/// Encoder, die das gefundene ffmpeg kennt (einmal über `ffmpeg -encoders` gelesen).
+fn encoders() -> &'static std::collections::HashSet<String> {
+    static E: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    E.get_or_init(|| {
+        let Some(out) = ffmpeg().and_then(|ff| quiet(&ff).args(["-hide_banner", "-encoders"]).stdin(Stdio::null()).output().ok()) else {
+            return Default::default();
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        // Zeilen wie „ V....D libx264   H.264 …“ (Kopfzeilen davor enden mit „------“)
+        text.lines().skip_while(|l| !l.trim_start().starts_with("---")).skip(1).filter_map(|l| l.split_whitespace().nth(1).map(String::from)).collect()
+    })
+}
+
+/// Ersatz für Encoder, die dem ffmpeg fehlen – vor allem auf Android (LGPL-Build ohne x264/libvpx/Vorbis-Bibliothek):
+/// H.264/H.265 kodiert dort die Hardware des Telefons (MediaCodec). Optionen, die nur der ersetzte Encoder kennt
+/// (`-preset`, `-crf` …), fallen weg. Gibt es keinen Ersatz, bleibt alles, wie es ist (ffmpeg meldet den Fehler).
+pub fn adapt_encoders(args: Vec<OsString>) -> Vec<OsString> {
+    let have = encoders();
+    if have.is_empty() {
+        return args;
+    }
+    let is_codec_opt = |a: &OsString| ["-c:v", "-c:a", "-vcodec", "-acodec"].iter().any(|o| a == o);
+    let mut subst: Vec<(usize, &'static str, &'static [&'static str])> = Vec::new();
+    for (i, w) in args.windows(2).enumerate() {
+        let (opt, enc) = (&w[0], w[1].to_string_lossy());
+        if !is_codec_opt(opt) || have.contains(enc.as_ref()) {
+            continue;
+        }
+        let cands: &[(&str, &[&str])] = match enc.as_ref() {
+            // MediaCodec über das NDK: nur im asynchronen Modus kommen zuverlässig Bilder heraus
+            "libx264" => &[("h264_mediacodec", &["-ndk_async", "1", "-b:v", "8M"]), ("mpeg4", &["-q:v", "3"])],
+            "libx265" => &[("hevc_mediacodec", &["-ndk_async", "1", "-b:v", "6M"]), ("h264_mediacodec", &["-ndk_async", "1", "-b:v", "8M"])],
+            "libvorbis" => &[("vorbis", &["-strict", "-2"])],
+            "libopus" => &[("opus", &["-strict", "-2"])],
+            "libmp3lame" => &[("mp2", &[])],
+            _ => &[],
+        };
+        if let Some((e, extra)) = cands.iter().find(|(e, _)| have.contains(*e)) {
+            subst.push((i + 1, e, extra));
+        }
+    }
+    if subst.is_empty() {
+        return args;
+    }
+    let x264 = subst.iter().any(|(i, ..)| args[*i] == "libx264" || args[*i] == "libx265");
+    let mut out = Vec::with_capacity(args.len() + 4);
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        // Optionen nur für x264/x265 (der Ersatz kennt sie nicht; ffmpeg bräche sonst ab)
+        if x264 && ["-preset", "-crf", "-tune", "-profile:v", "-x264-params", "-x265-params"].iter().any(|o| a == o) && i + 1 < args.len() {
+            i += 2;
+            continue;
+        }
+        if let Some((_, e, extra)) = subst.iter().find(|(k, ..)| *k == i) {
+            out.push(OsString::from(*e));
+            out.extend(extra.iter().map(OsString::from));
+        } else {
+            out.push(a.clone());
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Wie `adapt_encoders`, für Argumentlisten aus Strings.
+pub fn adapt_encoders_str(args: Vec<String>) -> Vec<String> {
+    adapt_encoders(args.into_iter().map(OsString::from).collect()).into_iter().map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
 /// Laufzeit in Sekunden (über ffprobe).
@@ -172,7 +251,8 @@ pub fn can_convert(from: &str, to: &str) -> bool {
     if same(from, to) {
         return false;
     }
-    let ff = || ffmpeg().is_some();
+    // ffmpeg vorhanden und kennt einen Encoder für das Ziel (dem Android-Build fehlen VP9, Theora und AMR)
+    let ff = || ffmpeg().is_some() && target_encodable(to);
     let cf = if from == "ts" { Class::Video } else { class(from) };
     let ct = if to == "ts" { Class::Video } else { class(to) };
     match (cf, ct) {
@@ -189,6 +269,20 @@ pub fn can_convert(from: &str, to: &str) -> bool {
         _ => false,
     }
 }
+/// Hat das ffmpeg einen Encoder für dieses Ziel? (Unbekannte Liste: ja – dann meldet ffmpeg selbst den Fehler.)
+pub fn target_encodable(to: &str) -> bool {
+    let have = encoders();
+    let need: &[&str] = match to {
+        "webm" => &["libvpx-vp9"],
+        "ogv" => &["libtheora"],
+        "amr" => &["libopencore_amrnb"],
+        "webp" => &["libwebp"],
+        "avif" => &["libaom-av1", "libsvtav1", "librav1e"],
+        _ => return true,
+    };
+    have.is_empty() || need.iter().any(|e| have.contains(*e))
+}
+
 /// Was passiert, wenn die Endung beim Umbenennen geändert wird?
 #[derive(Debug, PartialEq)]
 pub enum RenameKind {
@@ -386,6 +480,55 @@ fn run_ffmpeg(args: &[OsString]) -> Result<(), String> {
 /// ffmpeg mit vollständiger Argumentliste (inkl. „-i“). `-progress` meldet die verarbeitete Zeit; mit der
 /// Laufzeit `dur` wird daraus der Anteil (0 … 1000) in `prog`. `cancel` beendet ffmpeg sofort.
 fn run_ffmpeg_raw(args: &[OsString], dur: Option<f64>, prog: &AtomicU64, cancel: &AtomicBool) -> Result<(), String> {
+    let args = adapt_encoders(args.to_vec());
+    let mut r = run_ffmpeg_once(&args, dur, prog, cancel);
+    // Hardware-Encoder ohne Fehler, aber ohne Bild (manche Geräte liefern dann keine Pakete): wie ein Fehler behandeln
+    if r.is_ok() && args.iter().any(|a| a == "h264_mediacodec" || a == "hevc_mediacodec") && args.last().is_some_and(|d| !has_video_stream(Path::new(d))) {
+        r = Err("Hardware-Encoder lieferte kein Bild".into());
+    }
+    // Hardware-Encoder (MediaCodec) abgelehnt, z. B. wegen der Auflösung: mit dem eingebauten MPEG-4-Encoder erneut
+    match (&r, mediacodec_fallback(&args)) {
+        (Err(e), Some(again)) if !cancel.load(Relaxed) && e != "abgebrochen" => {
+            if let Some(dst) = again.last() {
+                let _ = std::fs::remove_file(dst);
+            }
+            prog.store(0, Relaxed);
+            run_ffmpeg_once(&again, dur, prog, cancel)
+        }
+        _ => r,
+    }
+}
+
+/// Enthält die Datei eine Videospur? (ffprobe; ohne ffprobe: ja)
+fn has_video_stream(p: &Path) -> bool {
+    let Some(fp) = ffprobe() else { return true };
+    quiet(&fp).args(["-v", "error", "-select_streams", "v", "-show_entries", "stream=index", "-of", "csv=p=0"]).arg(p).stdin(Stdio::null()).output().is_ok_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+}
+
+/// Argumente mit MediaCodec-Encoder → dieselben mit `mpeg4` (sonst `None`).
+pub fn mediacodec_fallback<S: AsRef<std::ffi::OsStr> + From<&'static str> + Clone>(args: &[S]) -> Option<Vec<S>> {
+    let mc = |a: &S| a.as_ref() == "h264_mediacodec" || a.as_ref() == "hevc_mediacodec";
+    if !args.iter().any(mc) || !encoders().contains("mpeg4") {
+        return None;
+    }
+    let mut out: Vec<S> = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if mc(&args[i]) {
+            out.extend(["mpeg4", "-q:v", "3"].map(S::from));
+            // Optionen des Hardware-Encoders („-ndk_async 1 -b:v 8M“) entfallen
+            while args.get(i + 1).is_some_and(|a| a.as_ref() == "-b:v" || a.as_ref() == "-ndk_async") {
+                i += 2;
+            }
+        } else {
+            out.push(args[i].clone());
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+fn run_ffmpeg_once(args: &[OsString], dur: Option<f64>, prog: &AtomicU64, cancel: &AtomicBool) -> Result<(), String> {
     let ff = ffmpeg().ok_or(NO_FFMPEG)?;
     let mut c = quiet(&ff);
     c.args(["-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-n"]).args(args);
