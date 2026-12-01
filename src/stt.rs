@@ -41,6 +41,10 @@ impl Mic {
 
     /// Mikrofon-Knopf (36 × 36). Erkannter Text wird an `input` angehängt.
     pub fn button(&mut self, ui: &mut egui::Ui, th: &Theme, input: &mut String, enabled: bool) {
+        // Spracheingabe (Whisper) gibt es auf Android nicht
+        if cfg!(target_os = "android") {
+            return;
+        }
         let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
         let ctx = ui.ctx().clone();
         // fertige Aufnahme → umwandeln

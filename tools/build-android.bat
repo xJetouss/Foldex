@@ -4,6 +4,8 @@ rem   rustup target add aarch64-linux-android   und   cargo install cargo-apk
 rem Ergebnis: dist\Foldex-Android.apk
 setlocal
 cd /d "%~dp0\.."
+rem wenige parallele Jobs, damit der PC beim Bauen benutzbar bleibt (überschreibbar)
+if not defined CARGO_BUILD_JOBS set "CARGO_BUILD_JOBS=1"
 if not defined ANDROID_HOME set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
 if not exist "%ANDROID_HOME%" (
     echo FEHLER: Android-SDK nicht gefunden ^(%ANDROID_HOME%^).
@@ -34,6 +36,14 @@ if not exist "android\runtime_libs\arm64-v8a\libffmpeg.so" (
         exit /b 1
     )
 )
+rem Lokale KI (llama.cpp, stable-diffusion.cpp, ONNX Runtime) als .so – einmal bauen, dauert eine Weile.
+rem Git Bash ausdrücklich (ein nacktes „bash“ ist unter Windows oft WSL): liegt neben git.exe unter ..\bin
+if not exist "android\runtime_libs\arm64-v8a\libllama-server.so" (
+    set "GITBASH="
+    if exist "%ProgramFiles%\Git\bin\bash.exe" set "GITBASH=%ProgramFiles%\Git\bin\bash.exe"
+    for %%g in (git.exe) do if not "%%~$PATH:g"=="" if exist "%%~dp$PATH:g..\bin\bash.exe" set "GITBASH=%%~dp$PATH:g..\bin\bash.exe"
+    call :aibuild || exit /b 1
+)
 set "VER="
 for /f "tokens=3" %%v in ('findstr /b /c:"version = " Cargo.toml') do if not defined VER set "VER=%%~v"
 pushd android
@@ -47,4 +57,17 @@ popd
 if not exist dist mkdir dist
 copy /y "android\target\release\apk\Foldex.apk" "dist\Foldex-Android.apk" >nul || exit /b 1
 echo Fertig: dist\Foldex-Android.apk
+exit /b 0
+
+:aibuild
+if not defined GITBASH (
+    echo FEHLER: Git Bash nicht gefunden ^(fuer tools/build-android-ai.sh^).
+    exit /b 1
+)
+echo Lokale KI fuer Android wird gebaut ^(einmalig, dauert eine Weile^) ...
+"%GITBASH%" tools/build-android-ai.sh
+if errorlevel 1 (
+    echo FEHLER: tools/build-android-ai.sh fehlgeschlagen ^(braucht NDK und CMake aus dem Android-SDK^).
+    exit /b 1
+)
 exit /b 0

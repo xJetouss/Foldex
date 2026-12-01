@@ -1731,8 +1731,8 @@ impl ChatView {
                             Err(e) => self.items.push(Item::Note(e, true)),
                         }
                     }
-                    // lokale Modelle laufen nur am PC
-                    if !cfg!(target_os = "android") {
+                    // lokale Modelle: am PC und auf Android (llama.cpp in der APK)
+                    if crate::localllm::supported() {
                         ui.add_space(12.0);
                         ui.separator();
                         ui.add_space(4.0);
@@ -2356,7 +2356,7 @@ fn mode_switch(ui: &mut egui::Ui, th: &Theme, cur: &mut Mode, enabled: bool, wid
     let font = FontId::proportional(if cfg!(target_os = "android") { 14.5 } else { 13.0 });
     let all = [(Mode::Agent, "Agent"), (Mode::Assistant, "Assistent"), (Mode::Chat, "Chat"), (Mode::Image, "Bild")];
     // Android: keine lokalen Bildmodelle – Modus „Bild“ weglassen
-    let opts: Vec<(Mode, &str)> = all.into_iter().filter(|(m, _)| !(cfg!(target_os = "android") && *m == Mode::Image)).map(|(m, l)| (m, crate::i18n::tr(l))).collect();
+    let opts: Vec<(Mode, &str)> = all.into_iter().filter(|(m, _)| !(cfg!(target_os = "android") && *m == Mode::Image && !crate::localllm::supported())).map(|(m, l)| (m, crate::i18n::tr(l))).collect();
     let h = if cfg!(target_os = "android") { 40.0 } else { 30.0 };
     let ws: Vec<f32> = match width {
         Some(w) => vec![w / opts.len() as f32; opts.len()],

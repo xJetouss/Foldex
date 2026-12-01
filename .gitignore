@@ -21,6 +21,9 @@ Plan.txt
 Cargo.lock
 # Android: verlinkter Icon-Ordner (Junction auf assets/)
 android/assets
+# Android: lokale KI – Quellen/Builds und fertige .so (tools/build-android-ai.sh)
+android/native-src/
+android/runtime_libs/
 
 # Linux- und Android-Pakete kommen nur in die GitHub-Releases (zu groß fürs Repo)
 dist/Foldex-Linux-x86_64.tar.gz

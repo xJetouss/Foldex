@@ -4142,7 +4142,7 @@ fn android_downloads() -> PathBuf {
 /// Bereiche der Einstellungen: (Titel = Titel der Karte, Symbol, Kurzbeschreibung).
 /// Bereiche der Einstellungen für dieses System: auf Android nur, was dort funktioniert
 fn settings_pages() -> Vec<(&'static str, Ic, &'static str)> {
-    const NOT_ON_ANDROID: [&str; 6] = ["Terminal", "Editoren", "Lokale Modelle", "Bildeditor-KI", "Tastenkürzel", "Deinstallieren"];
+    const NOT_ON_ANDROID: [&str; 4] = ["Terminal", "Editoren", "Tastenkürzel", "Deinstallieren"];
     SETTINGS_PAGES.iter().copied().filter(|p| !cfg!(target_os = "android") || !NOT_ON_ANDROID.contains(&p.0)).collect()
 }
 
@@ -6937,8 +6937,8 @@ fn ai_menu(ui: &mut egui::Ui, cwd: &Path, keys: &Keymap, backends: &[(String, St
     if ui::menu_entry(ui, Some(Ic::Spark), "Chat (ohne Explorer)", &keys.label(crate::i18n::tr("ai.chat")), true, false) {
         acts.push(Act::EditorChat);
     }
-    // lokale Bildmodelle laufen nur am PC
-    if !android && ui::menu_entry(ui, Some(Ic::Pictures), "Bild erzeugen (lokal)", "", true, false) {
+    // lokale Bildmodelle: am PC und auf Android (stable-diffusion.cpp in der APK)
+    if (!android || crate::localllm::supported()) && ui::menu_entry(ui, Some(Ic::Pictures), "Bild erzeugen (lokal)", "", true, false) {
         acts.push(Act::ImageGen(cwd.to_path_buf()));
     }
     // Kommandozeilen-Agenten (Claude Code …) gibt es auf dem Handy nicht
@@ -9869,6 +9869,9 @@ impl App {
         if !audio.is_empty() || !video.is_empty() || !images.is_empty() {
             ui::menu_sep(ui);
         }
+        // Whisper gibt es auf Android nicht
+        let audio = if cfg!(target_os = "android") { Vec::new() } else { audio };
+        let video = if cfg!(target_os = "android") { Vec::new() } else { video };
         if !audio.is_empty() && ui::menu_entry(ui, Some(Ic::Docs), "In Text umwandeln (Whisper)", "", true, false) {
             acts.push(Act::Transcribe(audio, false));
         }

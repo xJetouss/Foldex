@@ -759,7 +759,8 @@ impl ImageEditor {
                 ui.add_space(4.0);
                 self.histogram(ui, th);
                 ui.add_space(4.0);
-                let ai = !cfg!(target_os = "android");
+                // lokale KI: Windows und Android (Programme und ONNX Runtime in der APK)
+                let ai = true;
                 if ai {
                     section(ui, th, "img_txt", E::Sparkle, "KI-Bearbeitung (Text)", true, |ui| self.text_edit_ui(ui, th));
                 }
@@ -1481,7 +1482,7 @@ impl ImageEditor {
         };
         let miss = localai::missing(&needs);
         if !localai::supported() {
-            self.msg = Some((true, "Lokale KI gibt es bisher nur für Windows (x64)".into()));
+            self.msg = Some((true, crate::i18n::tr(localai::UNSUPPORTED).into()));
         } else if !miss.is_empty() {
             self.ai_ask = Some((task, miss));
         } else {
@@ -1887,7 +1888,10 @@ impl ImageEditor {
             }
         });
         if c.upscale > 1 {
-            ui.checkbox(&mut c.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+            // Android: ein Modell für alles (Real-ESRGAN General), keine Anime-Variante
+            if !cfg!(target_os = "android") {
+                ui.checkbox(&mut c.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+            }
         }
         if c.bg != Bg::Keep {
             ui.label(egui::RichText::new(if self.mask.is_some() { "Hintergrund = alles außer dem ausgewählten Objekt" } else { "Hintergrund wird automatisch erkannt (oder vorher mit „Objekte auswählen“ festlegen)" }).size(11.0).color(th.sub));
@@ -1916,7 +1920,9 @@ impl ImageEditor {
             }
         });
         self.chain.upscale = f;
-        ui.checkbox(&mut self.chain.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+        if !cfg!(target_os = "android") {
+            ui.checkbox(&mut self.chain.drawing, crate::i18n::tr("Zeichnung / Anime statt Foto"));
+        }
         let fits = self.w.max(self.h) * f <= 16384;
         if !fits {
             ui.label(egui::RichText::new(crate::i18n::tr("Zu groß (höchstens 16384 px je Seite)")).size(11.0).color(th.danger));
@@ -2012,7 +2018,7 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if on {
-                        if edicons::labeled(ui, th, E::Trash, "Entfernen", "Modell löschen (wird bei Bedarf neu geladen)", running.is_none(), false).clicked() {
+                        if !localai::builtin(a) && edicons::labeled(ui, th, E::Trash, "Entfernen", "Modell löschen (wird bei Bedarf neu geladen)", running.is_none(), false).clicked() {
                             set_msg = Some(match localai::uninstall(a) {
                                 Ok(()) => (false, format!("{} entfernt", a.name)),
                                 Err(e) => (true, e),

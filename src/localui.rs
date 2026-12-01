@@ -112,11 +112,12 @@ fn heading(ui: &mut egui::Ui, text: &str) {
 
 fn progress(ui: &mut egui::Ui, th: &Theme, frac: f32, text: &str) {
     if frac >= 0.0 {
-        ui.add(egui::ProgressBar::new(frac.clamp(0.0, 1.0)).desired_width(140.0).desired_height(6.0));
+        ui.add(egui::ProgressBar::new(frac.clamp(0.0, 1.0)).desired_width(if cfg!(target_os = "android") { 70.0 } else { 140.0 }).desired_height(6.0));
     } else if frac > -1.5 {
         ui.spinner();
     }
-    ui.label(egui::RichText::new(text).size(11.0).color(th.sub));
+    // gekürzt statt breiter: sonst schiebt ein langer Text die Seite aus dem (Handy-)Bildschirm
+    ui.add(egui::Label::new(egui::RichText::new(text).size(11.0).color(th.sub)).truncate());
 }
 
 fn primary(ui: &mut egui::Ui, text: &str) -> bool {
@@ -144,13 +145,21 @@ pub fn settings_ui(ui: &mut egui::Ui, th: &Theme, profiles: &mut Vec<ModelProfil
         return false;
     }
     let pc = ll::pc();
-    ui.horizontal(|ui| {
-        let gpu = if pc.vram_mb > 0 { format!("{} · {} Grafikspeicher", pc.gpu, gb(pc.vram_mb * 1048 / 1000)) } else { "keine eigene Grafikkarte erkannt".into() };
-        ui.label(egui::RichText::new(format!("Dieser PC: {gpu} · {} RAM", gb(pc.ram_mb * 1048 / 1000))).size(12.0).color(th.sub));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.checkbox(&mut pg.only_fit, crate::i18n::tr("Nur passende")).on_hover_text(crate::i18n::tr("Modelle ausblenden, die für diesen PC zu groß sind oder nicht laufen"));
+    if cfg!(target_os = "android") {
+        // schmaler Bildschirm: Gerät und Schalter untereinander
+        let ram = gb(pc.ram_mb * 1048 / 1000);
+        let t = if crate::i18n::english() { format!("This device: {ram} RAM · runs on the processor") } else { format!("Dieses Gerät: {ram} RAM · gerechnet wird auf dem Prozessor") };
+        ui.label(egui::RichText::new(t).size(12.0).color(th.sub));
+        ui.checkbox(&mut pg.only_fit, crate::i18n::tr("Nur passende"));
+    } else {
+        ui.horizontal(|ui| {
+            let gpu = if pc.vram_mb > 0 { format!("{} · {} Grafikspeicher", pc.gpu, gb(pc.vram_mb * 1048 / 1000)) } else { "keine eigene Grafikkarte erkannt".into() };
+            ui.label(egui::RichText::new(format!("Dieser PC: {gpu} · {} RAM", gb(pc.ram_mb * 1048 / 1000))).size(12.0).color(th.sub));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.checkbox(&mut pg.only_fit, crate::i18n::tr("Nur passende")).on_hover_text(crate::i18n::tr("Modelle ausblenden, die für diesen PC zu groß sind oder nicht laufen"));
+            });
         });
-    });
+    }
     ui.add_space(4.0);
     if let Some(m) = ll::server_model() {
         card(ui, th, |ui| {
@@ -270,8 +279,11 @@ fn text_tab(ui: &mut egui::Ui, th: &Theme, profiles: &mut Vec<ModelProfile>, onl
         card(ui, th, |ui| row(ui, th, name, &sub, true, Some(ll::fit_text(size / 1_000_000)), |ui| text_buttons(ui, th, stem, path, profiles)));
     }
     // Spracheingabe (Mikrofon neben „Senden“ in den Chats)
-    heading(ui, "Spracheingabe (Mikrofon im Chat)");
-    card(ui, th, |ui| crate::stt::model_rows(ui, th));
+    // Whisper gibt es auf Android nicht
+    if !cfg!(target_os = "android") {
+        heading(ui, "Spracheingabe (Mikrofon im Chat)");
+        card(ui, th, |ui| crate::stt::model_rows(ui, th));
+    }
     heading(ui, "Empfohlen");
     for m in ll::TEXT {
         let stem = ll::text_path(m).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

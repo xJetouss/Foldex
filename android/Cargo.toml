@@ -109,6 +109,9 @@ resources = "res"
 apk_name = "Foldex"
 build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 # ffmpeg/ffprobe (LGPL-Build, siehe tools/android-ffmpeg.sh) mit ihren Bibliotheken: landen in lib/<abi>/ der APK
+# zusätzliche Bibliotheken je ABI (runtime_libs/arm64-v8a, runtime_libs/x86_64): lokale KI – llama-server und
+# sd-cli als lib*.so (Android führt Programme nur aus dem Bibliotheksordner der App aus) und ONNX Runtime.
+# Bauen mit tools/build-android-ai.sh (nicht im Repo)
 runtime_libs = "runtime_libs"
 
 [package.metadata.android.sdk]
