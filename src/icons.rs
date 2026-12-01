@@ -84,6 +84,21 @@ fn thumb_ext(ext: &str) -> bool {
 /// Vorschaubild laden: unter Windows aus dem Miniaturansichten-Cache des Systems (wie der Explorer – meist
 /// sofort da), sonst selbst dekodieren; höchstens 256 px, Seitenverhältnis bleibt
 fn thumb_load(p: &std::path::Path) -> Option<egui::ColorImage> {
+    // Ordner: das erste Bild darin (nach Name, versteckte ausgelassen; höchstens 400 Einträge ansehen)
+    if p.is_dir() {
+        let mut imgs: Vec<std::path::PathBuf> = std::fs::read_dir(p)
+            .ok()?
+            .take(400)
+            .flatten()
+            .map(|e| e.path())
+            .filter(|f| {
+                let n = f.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                !n.starts_with('.') && n.rsplit('.').next().is_some_and(thumb_ext) && f.is_file()
+            })
+            .collect();
+        imgs.sort();
+        return imgs.first().and_then(|f| thumb_load(f));
+    }
     #[cfg(windows)]
     if let Some(i) = crate::preview::shell_image(p, 256) {
         return Some(i);
@@ -452,8 +467,48 @@ impl Icons {
         }
     }
 
-    /// Zeichnet ein Icon. `path` wird nur aufgerufen, wenn wirklich ein System-Icon angefordert werden muss.
+    /// Zeichnet ein Icon; Ordner mit Bildern bekommen (Einstellung „Bildvorschau“) ein kleines Vorschaubild
+    /// im Ordnersymbol. `path` wird nur aufgerufen, wenn es gebraucht wird.
     pub fn paint(
+        &mut self,
+        p: &Painter,
+        r: Rect,
+        kind: IconKind,
+        name: &str,
+        ext: &str,
+        unique: bool,
+        path: impl FnOnce() -> PathBuf,
+    ) {
+        if !(self.thumbs && kind == IconKind::Dir && r.width() >= 16.0) {
+            return self.paint_icon(p, r, kind, name, ext, unique, path);
+        }
+        let pb = path();
+        let pb2 = pb.clone();
+        self.paint_icon(p, r, kind, name, ext, unique, move || pb2);
+        if pb.as_os_str().is_empty() {
+            return;
+        }
+        let inner = Rect::from_min_max(pos2(r.left() + r.width() * 0.2, r.top() + r.height() * 0.36), pos2(r.right() - r.width() * 0.2, r.bottom() - r.height() * 0.14));
+        self.paint_folder_thumb(p, inner, pb);
+    }
+
+    /// Vorschaubild im Ordnersymbol: füllt den Bereich (mittig zugeschnitten), heller Rand
+    fn paint_folder_thumb(&mut self, p: &Painter, r: Rect, dir: PathBuf) {
+        if self.thumb_q.is_none() || !self.thumb.contains_key(&dir) {
+            // anfragen (gleicher Weg wie Bilder)
+            let _ = self.paint_thumb(p, Rect::NOTHING, dir.clone());
+        }
+        if let Some(Some(t)) = self.thumb.get(&dir) {
+            let sz = t.size_vec2();
+            let ka = (r.width() / r.height()) / (sz.x / sz.y);
+            let uv = if ka < 1.0 { Rect::from_min_max(pos2(0.5 - ka / 2.0, 0.0), pos2(0.5 + ka / 2.0, 1.0)) } else { Rect::from_min_max(pos2(0.0, 0.5 - 0.5 / ka), pos2(1.0, 0.5 + 0.5 / ka)) };
+            p.rect_filled(r.expand(1.0), 2.0, Color32::from_white_alpha(230));
+            p.image(t.id(), r, uv, Color32::WHITE);
+        }
+    }
+
+    /// Zeichnet ein Icon. `path` wird nur aufgerufen, wenn wirklich ein System-Icon angefordert werden muss.
+    fn paint_icon(
         &mut self,
         p: &Painter,
         r: Rect,

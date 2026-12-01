@@ -113,8 +113,11 @@ fn pdf_text(p: &Path) -> Option<String> {
             }
         }
     }
+    // Android: Textebene mit pdf-extract (kein pdftotext)
+    #[cfg(target_os = "android")]
+    return std::panic::catch_unwind(|| pdf_extract::extract_text(p)).ok().and_then(|r| r.ok()).filter(|t| t.trim().len() > 20);
     // gescanntes PDF: die ersten Seiten erkennen (Windows rendert die Seiten selbst)
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "android")))]
     return None;
     #[cfg(windows)]
     let mut out = String::new();

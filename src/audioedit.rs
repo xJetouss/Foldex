@@ -588,6 +588,15 @@ impl AudioEditor {
         if w.x_range().contains(px) {
             p.line_segment([pos2(px, ruler.bottom()), pos2(px, r.bottom())], Stroke::new(2.0, th.text));
         }
+        // zwei Finger: Zeitleiste zoomen und verschieben (Handy, Touchpad)
+        if let Some(mt) = ui.input(|i| i.multi_touch()).filter(|m| w.contains(m.start_pos)) {
+            let at = to_t(mt.start_pos.x);
+            let nl = (vl / mt.zoom_delta.max(0.01) as f64).clamp(0.05, total);
+            let frac = (at - v0) / vl;
+            let start = at - frac * nl - (mt.translation_delta.x as f64 / w.width() as f64) * nl;
+            self.view = (start.clamp(0.0, (total - nl).max(0.0)), nl);
+            self.drag_from = None;
+        }
         // Eingaben: ziehen = auswählen, Klick = Abspielstelle, Rad = Zoom/Verschieben
         if let Some(h) = resp.hover_pos() {
             let (scroll, shift) = ui.input(|i| (i.raw_scroll_delta, i.modifiers.shift));

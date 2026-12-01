@@ -22,7 +22,9 @@ static GRANTED: AtomicBool = AtomicBool::new(false);
 
 /// Rückgabe `true`: der Zugriff auf alle Dateien wurde gerade erteilt (Ordner neu einlesen)
 pub fn frame(ctx: &eframe::egui::Context) -> bool {
-    let want = ctx.wants_keyboard_input();
+    // nur-lesen-Textfelder (z. B. PDF-Text zum Markieren) brauchen keine Tastatur
+    let readonly = ctx.memory(|m| m.focused()).is_some_and(|f| ctx.data(|d| d.get_temp::<bool>(f.with("fx_readonly")).unwrap_or(false)));
+    let want = ctx.wants_keyboard_input() && !readonly;
     if want != KEYBOARD.swap(want, Relaxed) {
         if let Some(app) = APP.get() {
             if want {

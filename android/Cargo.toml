@@ -84,6 +84,8 @@ rodio = { version = "0.19", default-features = false, features = [
 # Teilen über LocalSend: Geräte im Netz finden (Multicast) und per HTTPS senden (Zertifikat per Fingerabdruck geprüft)
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 sha2 = "0.10"
+# PDF-Text auf dem Handy (dort gibt es kein pdftotext und keine Texterkennung des Systems)
+pdf-extract = "0.9"
 socket2 = { version = "0.5", features = ["all"] }
 # Syntaxfarben in der Vorschau: Sublime-Grammatiken für rund 200 Sprachen (reines Rust, ohne C-Bibliothek)
 syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy", "dump-load"] }

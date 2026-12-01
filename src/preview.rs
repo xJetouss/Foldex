@@ -1079,8 +1079,8 @@ impl Preview {
                 Some(Data::Pdf) => {
                     if let Some(v) = &mut self.pdf {
                         v.ui(ui, th, avail);
-                        if !v.pages.is_empty() && !self.info.iter().any(|(k, _)| k == "Seiten") {
-                            self.info.insert(1.min(self.info.len()), ("Seiten".into(), v.pages.len().to_string()));
+                        if !v.pages.is_empty() && !self.info.iter().any(|(k, _)| k == crate::i18n::tr("Seiten")) {
+                            self.info.insert(1.min(self.info.len()), (crate::i18n::tr("Seiten").into(), v.pages.len().to_string()));
                         }
                     }
                 }

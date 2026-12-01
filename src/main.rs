@@ -4146,8 +4146,14 @@ fn android_downloads() -> PathBuf {
 /// Bereiche der Einstellungen: (Titel = Titel der Karte, Symbol, Kurzbeschreibung).
 /// Bereiche der Einstellungen für dieses System: auf Android nur, was dort funktioniert
 fn settings_pages() -> Vec<(&'static str, Ic, &'static str)> {
-    const NOT_ON_ANDROID: [&str; 4] = ["Terminal", "Editoren", "Tastenkürzel", "Deinstallieren"];
-    SETTINGS_PAGES.iter().copied().filter(|p| !cfg!(target_os = "android") || !NOT_ON_ANDROID.contains(&p.0)).collect()
+    const NOT_ON_ANDROID: [&str; 5] = ["Terminal", "Editoren", "Schnellleiste", "Tastenkürzel", "Deinstallieren"];
+    // „Zusatzpakete“ gibt es nur auf Android (am PC lädt jede Funktion ihr Programm selbst)
+    const ONLY_ANDROID: [&str; 1] = ["Zusatzpakete"];
+    SETTINGS_PAGES
+        .iter()
+        .copied()
+        .filter(|p| if cfg!(target_os = "android") { !NOT_ON_ANDROID.contains(&p.0) } else { !ONLY_ANDROID.contains(&p.0) })
+        .collect()
 }
 
 const SETTINGS_PAGES: &[(&str, Ic, &str)] = &[
@@ -4165,6 +4171,7 @@ const SETTINGS_PAGES: &[(&str, Ic, &str)] = &[
     ("Tastenkürzel", Ic::Keyboard, "Befehle und ihre Tasten"),
     ("Plugins", Ic::Command, "Eigene Befehle im Rechtsklick-Menü und in der Befehlspalette"),
     ("Import / Export", Ic::Download, "Einstellungen als JSON-Datei übertragen"),
+    ("Zusatzpakete", Ic::Download, "ffmpeg und KI-Programme laden oder entfernen"),
     ("Updates", Ic::Download, "Neue Versionen von GitHub laden und installieren"),
     ("Deinstallieren", Ic::Trash, "Foldex mit allen Daten und Modellen entfernen"),
 ];
@@ -7308,14 +7315,33 @@ impl App {
         let mut go = false;
         let mut acts = Vec::new();
         let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
-        egui::Window::new(crate::i18n::tr("Inhaltssuche")).open(&mut open).collapsible(false).resizable(true).default_width(640.0).max_width(720.0).default_height(520.0).show(ctx, |ui| {
-            ui.label(egui::RichText::new(format!("Sucht in PDFs, Bildern (Texterkennung) und Dokumenten unter „{name}“ – alles lokal.")).size(12.0).color(th.sub));
+        // Handy: fast bildschirmfüllend statt eines festen 640-px-Fensters
+        let phone = narrow(ctx);
+        let scr = ctx.screen_rect();
+        let mut win = egui::Window::new(crate::i18n::tr("Inhaltssuche")).open(&mut open).collapsible(false);
+        win = if phone {
+            win.resizable(false).fixed_pos(scr.min + vec2(8.0, 8.0)).fixed_size(scr.size() - vec2(16.0 + 14.0, 16.0 + 50.0))
+        } else {
+            win.resizable(true).default_width(640.0).max_width(720.0).default_height(520.0)
+        };
+        win.show(ctx, |ui| {
+            let what = if cfg!(target_os = "android") {
+                if i18n::english() { format!("Searches PDFs and documents in “{name}” – all on the device.") } else { format!("Sucht in PDFs und Dokumenten unter „{name}“ – alles auf dem Gerät.") }
+            } else if i18n::english() {
+                format!("Searches PDFs, images (text recognition) and documents in “{name}” – all local.")
+            } else {
+                format!("Sucht in PDFs, Bildern (Texterkennung) und Dokumenten unter „{name}“ – alles lokal.")
+            };
+            ui.add(egui::Label::new(egui::RichText::new(what).size(if phone { 13.5 } else { 12.0 }).color(th.sub)).wrap());
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                let te = ui.add(egui::TextEdit::singleline(q).hint_text(crate::i18n::tr("z. B. finde die Rechnung von Media Markt")).desired_width(ui.available_width() - 80.0));
-                if search.is_none() && !te.has_focus() && q.is_empty() {
+                let bh = if phone { 40.0 } else { 24.0 };
+                let te = ui.add(egui::TextEdit::singleline(q).hint_text(crate::i18n::tr("z. B. finde die Rechnung von Media Markt")).margin(Margin::symmetric(8.0, if phone { 10.0 } else { 4.0 })).desired_width(ui.available_width() - if phone { 96.0 } else { 80.0 }));
+                if search.is_none() && !te.has_focus() && q.is_empty() && !phone {
                     te.request_focus();
                 }
-                if (te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) || ui.button(crate::i18n::tr("Suchen")).clicked() {
+                let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Suchen")).color(th.on_accent())).fill(th.accent).min_size(vec2(0.0, bh));
+                if (te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) || ui.add(b).clicked() {
                     go = true;
                 }
             });
@@ -7327,13 +7353,13 @@ impl App {
                     if t > 0 {
                         ui.add(egui::ProgressBar::new(n as f32 / t as f32).desired_width(160.0).desired_height(6.0));
                     }
-                    ui.label(egui::RichText::new(format!("{n} von {t} Dateien gelesen …")).size(12.0).color(th.sub));
+                    ui.label(egui::RichText::new(if i18n::english() { format!("{n} of {t} files read …") } else { format!("{n} von {t} Dateien gelesen …") }).size(12.0).color(th.sub));
                     if ui.small_button(crate::i18n::tr("Stopp")).clicked() {
                         s.cancel.store(true, Relaxed);
                     }
                 } else {
                     let k = s.hits.lock().map_or(0, |h| h.len());
-                    ui.label(egui::RichText::new(format!("{t} Dateien durchsucht – {k} Treffer")).size(12.0).color(th.sub));
+                    ui.label(egui::RichText::new(if i18n::english() { format!("{t} files searched – {k} results") } else { format!("{t} Dateien durchsucht – {k} Treffer") }).size(12.0).color(th.sub));
                 }
             });
             ui.separator();
@@ -7347,7 +7373,7 @@ impl App {
                     let fr = egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(Margin::same(8.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(egui::RichText::new(&fname).strong());
-                        ui.label(egui::RichText::new(format!("Passt, weil: {}", h.why)).size(12.0).color(th.accent));
+                        ui.label(egui::RichText::new(format!("{} {}", i18n::pick("Passt, weil:", "Matches because:"), h.why)).size(12.0).color(th.accent));
                         if !h.snippet.is_empty() {
                             ui.label(egui::RichText::new(&h.snippet).size(12.0).color(th.sub).italics());
                         }
@@ -8938,7 +8964,7 @@ impl App {
                     ui.painter().text(
                         pos2(inner.right() - 10.0, rect.center().y),
                         Align2::RIGHT_CENTER,
-                        if b == 0 { "Leer".to_string() } else { human(b) },
+                        if b == 0 { i18n::pick("Leer", "Empty").to_string() } else { human(b) },
                         FontId::proportional(12.5),
                         th.sub,
                     );
@@ -9018,8 +9044,8 @@ impl App {
                         }
                         self.side_row(ui, &l, &p, None, &cwd, acts);
                     }
-                    // Papierkorb direkt unter den Laufwerken, über der PC-Suche (Android hat keinen)
-                    if !cfg!(target_os = "android") {
+                    // Papierkorb direkt unter den Laufwerken, über der PC-Suche (Android: eigener Papierkorb)
+                    {
                         ui.add_space(4.0);
                         self.side_trash_row(ui, acts);
                     }
@@ -9112,44 +9138,6 @@ impl App {
         });
     }
 
-    /// Handy: untere Leiste mit großen Zielen – Neu, KI, Werkzeuge, Mehr
-    fn ui_phone_nav(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
-        let th = self.th;
-        let mut items: Vec<(Ic, &str, u8)> = vec![(Ic::Plus, "Neu", 1)];
-        if self.st.ai_enabled {
-            items.push((Ic::Spark, "KI", 2));
-        }
-        items.push((Ic::Tools, "Werkzeuge", 3));
-        items.push((Ic::Gear, "Mehr", 4));
-        let full = ui.available_width();
-        let (bar, _) = ui.allocate_exact_size(vec2(full, 58.0), Sense::hover());
-        ui.painter().line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, th.line));
-        let w = full / items.len() as f32;
-        for (k, (ic, label, id)) in items.into_iter().enumerate() {
-            let r = Rect::from_min_size(pos2(bar.left() + w * k as f32, bar.top()), vec2(w, bar.height()));
-            let resp = ui.interact(r, ui.id().with(("phone_nav", id)), Sense::click());
-            let on = self.nav_sheet == id || (id == 1 && self.sheet.as_ref().is_some_and(|s| s.is_empty()));
-            if on || resp.is_pointer_button_down_on() {
-                ui.painter().rect_filled(Rect::from_center_size(pos2(r.center().x, r.top() + 19.0), vec2(56.0, 28.0)), 14.0, th.sel);
-            }
-            let col = if on { th.text } else { th.sub };
-            ui::draw(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.top() + 19.0), vec2(20.0, 20.0)), ic, if on { th.accent } else { col });
-            ui.painter().text(pos2(r.center().x, r.top() + 44.0), Align2::CENTER_CENTER, i18n::tr(label), FontId::proportional(12.0), col);
-            if resp.clicked() {
-                #[cfg(target_os = "android")]
-                android::vibrate(10);
-                if id == 1 {
-                    self.nav_sheet = 0;
-                    self.sheet = if self.sheet.is_some() { None } else { Some(Vec::new()) };
-                } else {
-                    self.sheet = None;
-                    self.nav_sheet = if self.nav_sheet == id { 0 } else { id };
-                }
-            }
-        }
-        let _ = acts;
-    }
-
     /// Handy: Aktionsblatt mit großen Zeilen (Langdruck in der Seitenleiste)
     fn ui_list_sheet(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         let Some((title, items)) = self.list_sheet.take() else { return };
@@ -9166,7 +9154,8 @@ impl App {
         });
         let w = screen.width();
         egui::Area::new(Id::new("list_sheet"))
-            .order(egui::Order::Foreground)
+            // immer über der Abdunklung (gleiche Ebene: ein Tippen daneben holte sonst die Abdunklung nach vorn)
+            .order(egui::Order::Tooltip)
             .anchor(Align2::CENTER_BOTTOM, [0.0, 0.0])
             .show(ctx, |ui| {
                 egui::Frame::none()
@@ -9202,7 +9191,7 @@ impl App {
         }
     }
 
-    /// Handy: Blatt der unteren Leiste – KI, Werkzeuge oder Mehr als große Listenzeilen
+    /// Handy: Blatt für KI, Werkzeuge oder „Mehr“ (Knöpfe rechts in der Leiste) als große Listenzeilen
     fn ui_nav_sheet(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         if self.nav_sheet == 0 {
             return;
@@ -9231,7 +9220,8 @@ impl App {
         let w = screen.width();
         let max_h = screen.height() * 0.78;
         egui::Area::new(Id::new("nav_sheet"))
-            .order(egui::Order::Foreground)
+            // immer über der Abdunklung (gleiche Ebene: ein Tippen daneben holte sonst die Abdunklung nach vorn)
+            .order(egui::Order::Tooltip)
             .anchor(Align2::CENTER_BOTTOM, [0.0, 0.0])
             .show(ctx, |ui| {
                 egui::Frame::none()
@@ -9249,7 +9239,7 @@ impl App {
                         let rows = match which {
                             2 => 5 + backends.len(),
                             3 => 7,
-                            _ => 6,
+                            _ => 9,
                         };
                         let est = rows as f32 * 46.0 + 24.0;
                         egui::ScrollArea::vertical().max_height(max_h - 60.0).min_scrolled_height(est.min(max_h - 60.0)).show(ui, |ui| {
@@ -9267,6 +9257,13 @@ impl App {
                                     }
                                 }
                                 _ => {
+                                    if ui::menu_entry(ui, Some(Ic::Select), "Alles auswählen", "", true, false) {
+                                        acts.push(Act::SelectAll);
+                                    }
+                                    if ui::menu_entry(ui, Some(Ic::Select), "Auswahl umkehren", "", true, false) {
+                                        acts.push(Act::Cmd("file.invert"));
+                                    }
+                                    ui::menu_sep(ui);
                                     if ui::menu_entry(ui, Some(Ic::Trash), "Papierkorb", "", true, false) {
                                         acts.push(Act::ShowTrash);
                                     }
@@ -9351,7 +9348,7 @@ impl App {
             tiles.push((Ic::Copy, "Kopieren", Some(Act::SetClip(paths.clone(), false))));
             tiles.push((Ic::Cut, "Verschieben", Some(Act::SetClip(paths.clone(), true))));
             tiles.push((Ic::Rename, "Umbenennen", single.then_some(Act::Rename)));
-            tiles.push((Ic::Trash, "Löschen", Some(Act::DeletePerm(paths.clone()))));
+            tiles.push((Ic::Trash, "Löschen", Some(Act::Trash(paths.clone()))));
             tiles.push((Ic::Info, "Eigenschaften", single.then(|| Act::Props(first.clone()))));
 
             if single {
@@ -9407,7 +9404,8 @@ impl App {
         let mut chosen: Option<(bool, &str)> = None;
         let mut chosen_row: Option<usize> = None;
         egui::Area::new(Id::new("sheet"))
-            .order(egui::Order::Foreground)
+            // immer über der Abdunklung (gleiche Ebene: ein Tippen daneben holte sonst die Abdunklung nach vorn)
+            .order(egui::Order::Tooltip)
             .anchor(Align2::CENTER_BOTTOM, [0.0, 0.0])
             .show(ctx, |ui| {
                 egui::Frame::none()
@@ -10466,6 +10464,27 @@ impl App {
     /// dieser Kachel bzw. auf ihre Auswahl – auch in Suchergebnissen.
     fn ui_cmdbar(&mut self, ui: &mut egui::Ui, pn: &Pane, acts: &mut Vec<Act>) {
         let th = self.th;
+        // Handy: KI, Werkzeuge und „Mehr“ rechts in der Zeile (öffnen große Blätter); die übrige Leiste wird schmaler
+        let mut bar_w = f32::INFINITY;
+        if cfg!(target_os = "android") {
+            let full = ui.available_rect_before_wrap();
+            let ids: Vec<(Ic, &str, u8)> = [(Ic::Spark, "KI", 2u8), (Ic::Tools, "Werkzeuge", 3), (Ic::List, "Mehr", 4)].into_iter().filter(|x| x.2 != 2 || self.st.ai_enabled).collect();
+            let (bw, gap) = (36.0, 6.0);
+            let w = ids.len() as f32 * (bw + gap) + 6.0;
+            bar_w = (full.width() - w).max(120.0);
+            let mut pick = 0u8;
+            for (k, (ic, tip, id)) in ids.iter().enumerate() {
+                let x = full.right() - w + 6.0 + k as f32 * (bw + gap);
+                let r = Rect::from_min_size(pos2(x, full.top() + 1.0), vec2(bw, bw));
+                if ui::tool_btn_at(ui, &th, r, Id::new(("phone_bar", *id)), *ic, tip, self.nav_sheet == *id).clicked() {
+                    pick = *id;
+                }
+            }
+            if pick != 0 {
+                self.sheet = None;
+                self.nav_sheet = if self.nav_sheet == pick { 0 } else { pick };
+            }
+        }
         let st = self.st.clone();
         let undo = self.history.undo.last().map(|o| o.label());
         let redo = self.history.redo.last().map(|o| o.label());
@@ -10492,7 +10511,7 @@ impl App {
         // KI bleibt: das Menü zeigt auf dem Handy nur, was dort läuft (eigene Modelle, Chat)
         // Handy: nur Neu, Sortieren, Ansicht, Auswahl – Einfügen/Rückgängig nur, wenn es etwas gibt;
         // KI, Werkzeuge und alles Weitere liegen in der Leiste unten
-        const ON_ANDROID: [&str; 7] = ["new", "sort", "view", "select", "filter", "paste", "undo"];
+        const ON_ANDROID: [&str; 5] = ["new", "sort", "view", "paste", "undo"];
         let phone_ok = |id: &str| match id {
             "paste" => can_paste,
             "undo" => undo.is_some(),
@@ -10501,6 +10520,7 @@ impl App {
         let visible: Vec<String> = st.quickbar.iter().filter(|q| q.1 && (!cfg!(target_os = "android") || phone_ok(&q.0))).map(|q| q.0.clone()).collect();
         egui::ScrollArea::horizontal()
             .id_salt("cmdbar")
+            .max_width(bar_w)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -13389,6 +13409,49 @@ impl App {
                             }
                         }
                     });
+                    settings_card(ui, th, "Zusatzpakete", |ui| {
+                        ui.label(egui::RichText::new(crate::i18n::tr("Foldex lädt diese Teile beim ersten Gebrauch selbst. Hier kannst du sie vorab laden oder wieder entfernen.")).size(13.0).color(th.sub));
+                        ui.add_space(6.0);
+                        let mut any_loading = false;
+                        for p in runtimes::packs() {
+                            egui::Frame::none().fill(th.field).rounding(crate::ui::rad(12.0)).inner_margin(Margin::same(12.0)).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(egui::RichText::new(p.name).size(15.5).strong());
+                                ui.add(egui::Label::new(egui::RichText::new(p.what).size(13.0).color(th.sub)).wrap());
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    let mb = format!("{:.0} MB", p.size as f64 / 1_000_000.0);
+                                    if let Some(f) = p.loading {
+                                        any_loading = true;
+                                        ui.spinner();
+                                        ui.add(egui::ProgressBar::new(f).desired_width((ui.available_width() - 20.0).max(80.0)).text(format!("{:.0} %", f * 100.0)));
+                                    } else if p.ready {
+                                        ui.label(egui::RichText::new(crate::i18n::tr("Installiert").to_string()).color(th.accent));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if ui.add(egui::Button::new(crate::i18n::tr("Entfernen")).min_size(vec2(0.0, 36.0))).clicked() {
+                                                runtimes::remove(p.key);
+                                            }
+                                        });
+                                    } else {
+                                        ui.label(egui::RichText::new(mb).color(th.sub));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Installieren")).color(th.on_accent())).fill(th.accent).min_size(vec2(0.0, 36.0));
+                                            if ui.add(b).clicked() {
+                                                runtimes::install(p.key);
+                                            }
+                                        });
+                                    }
+                                });
+                                if let Some(e) = &p.error {
+                                    ui.add(egui::Label::new(egui::RichText::new(e).size(12.5).color(th.danger)).wrap());
+                                }
+                            });
+                            ui.add_space(6.0);
+                        }
+                        if any_loading {
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+                        }
+                    });
                     settings_card(ui, th, "Updates", |ui| {
                         setting_row(ui, th, "Installierte Version", "Die Version von Foldex auf diesem PC", |ui| {
                             ui.label(egui::RichText::new(format!("Foldex {}", update::current())).size(15.0).strong().color(th.accent));
@@ -14770,12 +14833,6 @@ impl eframe::App for App {
             .show_separator_line(false)
             .show(ctx, |ui| self.ui_tabs(ui, &mut acts));
         self.tabs_bottom = tabs_resp.response.rect.bottom();
-        if cfg!(target_os = "android") {
-            egui::TopBottomPanel::bottom("phone_nav")
-                .frame(egui::Frame::none().fill(th.panel))
-                .show_separator_line(false)
-                .show(ctx, |ui| self.ui_phone_nav(ui, &mut acts));
-        }
         egui::TopBottomPanel::bottom("status")
             .frame(
                 egui::Frame::none()

@@ -27,6 +27,8 @@ enum Req {
     Image(u32),
     /// Texterkennung einer Seite (Scan oder ohne pdftotext)
     Ocr(u32),
+    /// Text einer Seite zum Markieren (Ansicht „Text“)
+    PageText(u32),
 }
 
 enum Msg {
@@ -38,6 +40,8 @@ enum Msg {
     Text(Result<String, String>),
     Note(String),
     Words(u32, Vec<crate::ocr::Word>),
+    /// Text einer Seite (Ansicht „Text“)
+    PageText(u32, String),
     BboxDone,
 }
 
@@ -60,6 +64,9 @@ pub struct PdfView {
     ocr_pending: HashSet<u32>,
     /// pdftotext -bbox ist fertig (oder fehlt): Seiten ohne Wörter bekommen die Texterkennung
     bbox_done: bool,
+    /// Ansicht „Text“: Text der aktuellen Seite zum Markieren und Kopieren (Handy: dort gibt es keine Wortlagen)
+    text_mode: bool,
+    page_text: HashMap<u32, String>,
     /// Markierung: Seite und Wörter
     sel: (Option<u32>, crate::ocr::Selection),
 }
@@ -106,8 +113,15 @@ impl PdfView {
             words: HashMap::new(),
             ocr_pending: HashSet::new(),
             bbox_done,
+            text_mode: false,
+            page_text: HashMap::new(),
             sel: (None, crate::ocr::Selection::default()),
         }
+    }
+
+    /// Seitentext nur einmal anfragen
+    fn pending_text(&mut self, i: u32) -> bool {
+        !self.pending.insert((i, u32::MAX))
     }
 
     /// Seiten anzeigen (füllt `avail` aus, scrollt senkrecht).
@@ -146,6 +160,9 @@ impl PdfView {
                     self.words.insert(i, w);
                 }
                 Msg::BboxDone => self.bbox_done = true,
+                Msg::PageText(i, t) => {
+                    self.page_text.insert(i, t);
+                }
             }
         }
         if let Some(e) = &self.err {
@@ -170,6 +187,10 @@ impl PdfView {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // „Text“: Seite als markierbarer Text (vor allem fürs Handy)
+                if crate::ui::tool_btn(ui, th, crate::ui::Ic::Docs, "Text der Seite anzeigen und markieren", true, self.text_mode).clicked() {
+                    self.text_mode = !self.text_mode;
+                }
                 let resp = crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), "Kopieren", !self.busy, true);
                 let pid = ui.id().with("pdf_copy");
                 if resp.clicked() {
@@ -194,6 +215,41 @@ impl PdfView {
                 });
             });
         });
+        if self.text_mode {
+            let cur = self.current as u32;
+            match self.page_text.get(&cur).cloned() {
+                None => {
+                    if !self.pending_text(cur) {
+                        let _ = self.req.send(Req::PageText(cur));
+                    }
+                    ui.spinner();
+                }
+                Some(t) => {
+                    ui.horizontal(|ui| {
+                        if cur > 0 && ui.button("‹").clicked() {
+                            self.current -= 1;
+                        }
+                        if (cur as usize) + 1 < n && ui.button("›").clicked() {
+                            self.current += 1;
+                        }
+                        if ui.button(crate::i18n::tr("Alles kopieren")).clicked() {
+                            ui.ctx().copy_text(t.clone());
+                            self.note = Some((crate::i18n::tr("Text kopiert").into(), Instant::now()));
+                        }
+                    });
+                    let h = ui.available_height().max(60.0);
+                    egui::ScrollArea::vertical().id_salt("pdf_text").max_height(h).auto_shrink([false, false]).show(ui, |ui| {
+                        let shown = if t.trim().is_empty() { crate::i18n::tr("Auf dieser Seite ist kein Text (z. B. ein Scan).").to_string() } else { t };
+                        // nur lesen, aber markieren und kopieren
+                        let mut s = shown.as_str();
+                        let r = ui.add(egui::TextEdit::multiline(&mut s).desired_width(avail.x - 16.0).font(egui::TextStyle::Body));
+                        // Android: keine Bildschirmtastatur für dieses Feld (nur markieren)
+                        ui.ctx().data_mut(|d| d.insert_temp(r.id.with("fx_readonly"), true));
+                    });
+                }
+            }
+            return;
+        }
         let h = (ui.available_height()).max(60.0);
         let (area, _) = ui.allocate_exact_size(vec2(avail.x, h), egui::Sense::hover());
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
@@ -369,6 +425,12 @@ fn worker(path: PathBuf, req: Receiver<Req>, tx: Sender<Msg>, ctx: egui::Context
                         return;
                     }
                 }
+                Req::PageText(i) => {
+                    let t = pdftotext(&path, Some(i)).or_else(|_| page_img(i, OCR_PX).and_then(|img| crate::ocr::recognize(&img)).map(|w| crate::ocr::all_text(&w))).unwrap_or_default();
+                    if !send(Msg::PageText(i, t)) {
+                        return;
+                    }
+                }
                 Req::Ocr(i) => {
                     // auch ohne Treffer melden, damit die Seite nicht erneut angefragt wird
                     let w = page_img(i, OCR_PX).and_then(|img| crate::ocr::recognize(&img)).unwrap_or_default();
@@ -496,6 +558,8 @@ fn worker(path: PathBuf, req: Receiver<Req>, tx: Sender<Msg>, ctx: egui::Context
             return;
         }
     }
+    // Text aller Seiten (einmal gelesen)
+    let mut texts: Option<Vec<String>> = None;
     while let Ok(first) = req.recv() {
         let mut queue = vec![first];
         queue.extend(req.try_iter());
@@ -508,8 +572,18 @@ fn worker(path: PathBuf, req: Receiver<Req>, tx: Sender<Msg>, ctx: egui::Context
                         renders.insert(0, (i, w));
                     }
                 }
-                Req::Text(_) => {
-                    if !send(Msg::Text(Err(crate::i18n::pick("Text kopieren gibt es auf Android nicht", "Copying text isn't available on Android").into()))) {
+                Req::Text(page) => {
+                    let r = page_texts(&path, &mut texts).map(|v| match page {
+                        Some(i) => v.get(i as usize).cloned().unwrap_or_default(),
+                        None => v.join("\n\n"),
+                    });
+                    if !send(Msg::Text(r)) {
+                        return;
+                    }
+                }
+                Req::PageText(i) => {
+                    let t = page_texts(&path, &mut texts).ok().and_then(|v| v.get(i as usize).cloned()).unwrap_or_default();
+                    if !send(Msg::PageText(i, t)) {
                         return;
                     }
                 }
@@ -535,6 +609,18 @@ fn worker(path: PathBuf, req: Receiver<Req>, tx: Sender<Msg>, ctx: egui::Context
             }
         }
     }
+}
+
+/// Android: Text aller Seiten mit pdf-extract (einmal je Datei)
+#[cfg(target_os = "android")]
+fn page_texts<'a>(path: &Path, cache: &'a mut Option<Vec<String>>) -> Result<&'a Vec<String>, String> {
+    if cache.is_none() {
+        let v = std::panic::catch_unwind(|| pdf_extract::extract_text_by_pages(path))
+            .map_err(|_| crate::i18n::pick("Text ließ sich nicht lesen", "Could not read the text").to_string())?
+            .map_err(|e| e.to_string())?;
+        *cache = Some(v);
+    }
+    Ok(cache.as_ref().unwrap())
 }
 
 #[cfg(not(any(windows, target_os = "android")))]

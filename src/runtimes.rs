@@ -267,3 +267,61 @@ pub fn command(exe: &Path) -> Command {
         Command::new(exe)
     }
 }
+
+/// Zustand eines Pakets für die Einstellungen
+pub struct PackInfo {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub what: &'static str,
+    /// Download-Größe in Bytes
+    pub size: u64,
+    pub ready: bool,
+    /// lädt gerade (Anteil)
+    pub loading: Option<f32>,
+    pub error: Option<String>,
+}
+
+/// alle Pakete für dieses Gerät
+pub fn packs() -> Vec<PackInfo> {
+    let st = states().lock().ok().map(|s| s.clone()).unwrap_or_default();
+    ["ffmpeg", "llama", "sd", "onnx"]
+        .into_iter()
+        .filter_map(|k| {
+            let e = entry(k)?;
+            let (loading, error) = match st.get(k) {
+                Some(State::Loading(f)) => (Some(*f), None),
+                Some(State::Failed(e, _)) => (None, Some(e.clone())),
+                None => (None, None),
+            };
+            Some(PackInfo {
+                key: e.0,
+                name: label(k),
+                what: match k {
+                    "ffmpeg" => crate::i18n::pick("Videos und Musik abspielen, Standbilder, Umwandeln, Audio- und Videoeditor", "Play videos and music, stills, converting, audio and video editor"),
+                    "llama" => crate::i18n::pick("Programm für lokale Sprachmodelle (Chat ohne Internet)", "Runs local language models (chat without internet)"),
+                    "sd" => crate::i18n::pick("Programm für lokale Bildmodelle", "Runs local image models"),
+                    _ => crate::i18n::pick("Freistellen, Objekte, Kolorieren, Hochskalieren", "Remove background, objects, colourise, upscale"),
+                },
+                size: e.2,
+                ready: ready(k),
+                loading,
+                error,
+            })
+        })
+        .collect()
+}
+
+/// Paket entfernen (wird bei Bedarf wieder geladen)
+pub fn remove(pack: &str) {
+    let _ = std::fs::remove_dir_all(dir(pack));
+}
+
+/// Paket jetzt laden (Knopf in den Einstellungen) – auch kurz nach einem Fehler
+pub fn install(pack: &str) {
+    if let Ok(mut s) = states().lock() {
+        if matches!(s.get(pack), Some(State::Failed(..))) {
+            s.remove(pack);
+        }
+    }
+    ensure(pack);
+}

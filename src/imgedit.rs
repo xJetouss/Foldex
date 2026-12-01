@@ -76,7 +76,7 @@ pub struct Adjust {
 
 /// Ganzzahliges Rechteck in Bildpunkten (x0, y0, x1, y1; x1/y1 exklusiv)
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct IRect {
+pub(crate) struct IRect {
     x0: u32,
     y0: u32,
     x1: u32,
@@ -172,6 +172,8 @@ pub struct ImageEditor {
     panel_w: f32,
     /// Handy: Einstellungen des Werkzeugs unten eingeblendet (sonst bekommt das Bild den ganzen Platz)
     phone_panel: bool,
+    /// zwei Finger liegen auf (Zoomen) – bis alle Finger weg sind, wird nicht gemalt
+    pinch: bool,
     chain: Chain,
     /// „Objekt entfernen“: Lücke aus der Umgebung füllen statt durchsichtig
     obj_fill: bool,
@@ -284,6 +286,7 @@ impl ImageEditor {
             sam_low: None,
             panel_w: PANEL_W.load(std::sync::atomic::Ordering::Relaxed) as f32,
             phone_panel: false,
+            pinch: false,
             chain: Chain::default(),
             obj_fill: true,
             txt_prompt: String::new(),
@@ -1079,6 +1082,19 @@ impl ImageEditor {
             if scroll != 0.0 {
                 self.zoom_at(canvas, h, if scroll > 0.0 { 1.15 } else { 1.0 / 1.15 });
             }
+        }
+        // zwei Finger: zoomen und verschieben (Handy, Touchpad); solange zwei Finger aufliegen, malt nichts
+        if let Some(mt) = ui.input(|i| i.multi_touch()).filter(|m| canvas.contains(m.start_pos)) {
+            self.pinch = true;
+            if mt.zoom_delta != 1.0 {
+                self.zoom_at(canvas, mt.start_pos, mt.zoom_delta);
+            }
+            self.pan += mt.translation_delta;
+        } else if self.pinch && !ui.input(|i| i.pointer.any_down() || i.any_touches()) {
+            self.pinch = false;
+        }
+        if self.pinch {
+            return;
         }
         let panning = self.tool == Tool::Move || space || mid;
         if panning && resp.dragged() {
@@ -1998,24 +2014,38 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
     }
     let running = localai::install_status();
     ui.label(egui::RichText::new(crate::i18n::tr("Lokale KI für den Bildeditor")).size(14.5).strong());
-    ui.label(egui::RichText::new(format!("Alles läuft auf diesem PC, kein Bild wird hochgeladen. Gespeichert in {}.", localai::dir().display())).size(12.0).color(th.sub));
+    let note = if cfg!(target_os = "android") {
+        crate::i18n::pick("Alles läuft auf diesem Gerät, kein Bild wird hochgeladen.", "Everything runs on this device, no image is uploaded.")
+    } else {
+        crate::i18n::pick("Alles läuft auf diesem PC, kein Bild wird hochgeladen.", "Everything runs on this PC, no image is uploaded.")
+    };
+    ui.add(egui::Label::new(egui::RichText::new(note).size(13.0).color(th.sub)).wrap());
     ui.add_space(6.0);
     let cat = localai::catalog();
     let missing: Vec<&'static localai::Asset> = cat.iter().filter(|(a, _)| !localai::installed(a)).map(|(a, _)| *a).collect();
     let mut set_msg: Option<(bool, String)> = None;
     for (a, used) in cat {
         let on = localai::installed(a);
-        egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(8.0)).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
+        // Android: ONNX Runtime ist ein Zusatzpaket (wenige MB statt des PC-Pakets)
+        let dl_mb = if cfg!(target_os = "android") && std::ptr::eq(a, &localai::ORT) { 7 } else { a.mb };
+        egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(10.0)).inner_margin(egui::Margin::symmetric(12.0, 10.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 3.0;
+            // Name (bricht um statt abgeschnitten zu werden)
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
                 edicons::draw(ui.painter(), r, E::Sparkle, if on { th.accent } else { th.sub });
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(egui::RichText::new(a.name).strong());
-                    let state = if on { format!("Installiert · {:.0} MB", localai::disk_size(a) as f64 / 1e6) } else { format!("Nicht installiert · {} MB", a.mb) };
-                    ui.label(egui::RichText::new(format!("{used}  ·  {state}")).size(12.0).color(if on { th.accent } else { th.sub }));
-                });
+                ui.add(egui::Label::new(egui::RichText::new(a.name).strong().size(14.5)).wrap());
+            });
+            ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr(used)).size(13.0).color(th.sub)).wrap());
+            // Zustand links, Knopf rechts
+            ui.horizontal(|ui| {
+                let state = if on {
+                    format!("{} · {:.0} MB", crate::i18n::tr("Installiert"), localai::disk_size(a) as f64 / 1e6)
+                } else {
+                    format!("{} · {dl_mb} MB", crate::i18n::tr("Nicht installiert"))
+                };
+                ui.label(egui::RichText::new(state).size(12.5).color(if on { th.accent } else { th.sub }));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if on {
                         if !localai::builtin(a) && edicons::labeled(ui, th, E::Trash, "Entfernen", "Modell löschen (wird bei Bedarf neu geladen)", running.is_none(), false).clicked() {
@@ -2024,7 +2054,7 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
                                 Err(e) => (true, e),
                             });
                         }
-                    } else if edicons::labeled(ui, th, E::Check, "Installieren", &format!("{} MB herunterladen", a.mb), running.is_none() && localai::supported(), true).clicked() {
+                    } else if edicons::labeled(ui, th, E::Check, "Installieren", &format!("{dl_mb} MB herunterladen"), running.is_none() && localai::supported(), true).clicked() {
                         // ohne Laufzeit läuft kein ONNX-Modell
                         let mut list = vec![a];
                         if !std::ptr::eq(a, &localai::ESRGAN) && !localai::installed(&localai::ORT) {
@@ -2035,9 +2065,10 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
                 });
             });
         });
+        ui.add_space(4.0);
     }
     ui.add_space(6.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let mb: u32 = missing.iter().map(|a| a.mb).sum();
         if edicons::labeled(ui, th, E::Check, &format!("Alle installieren ({mb} MB)"), "Alle fehlenden Modelle herunterladen", !missing.is_empty() && running.is_none() && localai::supported(), true).clicked() {
             localai::install(missing.clone());
@@ -2487,7 +2518,7 @@ fn flatten_white(img: &RgbaImage) -> image::RgbImage {
 }
 
 /// Schrift für das Text-Werkzeug: Segoe UI, sonst die eingebaute Schrift von egui
-fn load_font() -> Option<ab_glyph::FontVec> {
+pub(crate) fn load_font() -> Option<ab_glyph::FontVec> {
     #[cfg(windows)]
     if let Some(f) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").ok().and_then(|b| ab_glyph::FontVec::try_from_vec(b).ok()) {
         return Some(f);
@@ -2497,7 +2528,7 @@ fn load_font() -> Option<ab_glyph::FontVec> {
 }
 
 /// Text (mehrzeilig) ab `at` (linke obere Ecke) mit Kantenglättung einzeichnen
-fn draw_text(img: &mut RgbaImage, font: &ab_glyph::FontVec, text: &str, at: Pos2, px: f32, c: [u8; 4]) -> Option<IRect> {
+pub(crate) fn draw_text(img: &mut RgbaImage, font: &ab_glyph::FontVec, text: &str, at: Pos2, px: f32, c: [u8; 4]) -> Option<IRect> {
     use ab_glyph::{Font, ScaleFont};
     let (w, h) = img.dimensions();
     let sf = font.as_scaled(px);

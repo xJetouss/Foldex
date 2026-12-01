@@ -755,7 +755,7 @@ impl Pane {
 
     pub fn title(&self) -> String {
         if self.trash {
-            return "Papierkorb".into();
+            return crate::i18n::tr("Papierkorb").into();
         }
         if let Some(t) = &self.ctrash {
             return format!("{} – {}", crate::i18n::tr("Papierkorb"), t.name);
