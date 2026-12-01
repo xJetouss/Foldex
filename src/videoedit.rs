@@ -349,7 +349,7 @@ impl VideoEditor {
         let a = self.player.aspect();
         let (w, h) = if vr.width() / vr.height() > a { (vr.height() * a, vr.height()) } else { (vr.width(), vr.width() / a) };
         let vbox = Rect::from_center_size(vr.center(), vec2(w, h));
-        ui.painter().rect_filled(vr, 8.0, Color32::BLACK);
+        ui.painter().rect_filled(vr, crate::ui::rad(8.0), Color32::BLACK);
         let was = self.player.is_paused();
         self.player.video(ui, vbox);
         // Klick ins Bild hat Abspielen/Pause umgeschaltet: Stelle im bearbeiteten Stück mitführen
@@ -381,7 +381,7 @@ impl VideoEditor {
                     self.show_at(0.0);
                 }
             }
-            egui::Frame::none().fill(th.field).rounding(6.0).inner_margin(egui::Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
+            egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(egui::Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
                 ui.label(egui::RichText::new(format!("{}  /  {}", hms_ms(self.pos()), hms_ms(self.st.total()))).monospace().size(13.0));
             });
             vsep(ui, th);
@@ -506,7 +506,7 @@ impl VideoEditor {
     /// Zeitleiste: Vorschaubilder im bearbeiteten Ablauf, Schnittstellen, Auswahl, Abspielstelle
     fn timeline(&mut self, ui: &egui::Ui, th: &Theme, r: Rect, resp: &egui::Response) {
         let p = ui.painter_at(r);
-        p.rect_filled(r, 8.0, th.field);
+        p.rect_filled(r, crate::ui::rad(8.0), th.field);
         let strip = r.shrink2(vec2(8.0, 18.0)).translate(vec2(0.0, 6.0));
         let total = self.st.total().max(0.001);
         let to_x = |t: f64| strip.left() + (t / total) as f32 * strip.width();
@@ -540,7 +540,7 @@ impl VideoEditor {
                 }
             }
         }
-        p.rect_stroke(strip, 4.0, Stroke::new(1.0, th.line));
+        p.rect_stroke(strip, crate::ui::rad(4.0), Stroke::new(1.0, th.line));
         // Schnittstellen
         let mut acc = 0.0;
         for s in &self.st.segs[..self.st.segs.len().saturating_sub(1)] {

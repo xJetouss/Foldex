@@ -318,7 +318,7 @@ impl ChatView {
             hist: Vec::new(),
             hist_query: String::new(),
             hist_mode: None,
-            hist_model_only: true,
+            hist_model_only: false,
             hist_rename: None,
             image: false,
             img_model: None,
@@ -1123,36 +1123,45 @@ impl ChatView {
         let pid = ui.id().with("ai_hist");
         if r.clicked() {
             self.persist();
-            self.hist = list_chats().into_iter().filter(|c| c.editor == self.editor && (self.editor || c.backend == self.backend || c.image)).collect();
+            // Kommandozeilen-Agenten laufen nicht in der Explorer-KI – deren Gespräche dort weglassen
+            let editor = self.editor;
+            self.hist = list_chats().into_iter().filter(|c| !(editor && c.backend.starts_with("agent:"))).collect();
             self.hist_rename = None;
-            self.hist_mode = Some(self.mode());
+            self.hist_mode = None;
             ui.memory_mut(|m| m.toggle_popup(pid));
         }
         let mut open: Option<String> = None;
         egui::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
             // feste Größe – viele Gespräche scrollen, statt das Fenster zu sprengen
-            let w = 380.0;
+            // Handy: fast volle Breite, sonst feste Breite
+            let w = (ui.ctx().screen_rect().width() - 24.0).min(420.0);
             ui.set_min_width(w);
             ui.set_max_width(w);
             ui::menu_label(ui, "Verlauf");
-            let mode = self.hist_mode.unwrap_or(self.mode());
+            let mode = self.hist_mode;
             let key = self.model_key();
             let same_model = |c: &ChatMeta| c.model_key == key;
-            // Reiter je Modus, mit Anzahl (für das aktuelle Modell bzw. alle)
-            ui.horizontal(|ui| {
+            // ein Verlauf für alles; Filter „Alle“ oder je Modus, mit Anzahl
+            ui.horizontal_wrapped(|ui| {
                 ui.add_space(6.0);
+                let n_all = self.hist.iter().filter(|c| !self.hist_model_only || same_model(c)).count();
+                if ui.selectable_label(mode.is_none(), format!("{} {n_all}", crate::i18n::tr("Alle"))).clicked() {
+                    self.hist_mode = None;
+                }
                 for (m, l) in [(Mode::Agent, "Agent"), (Mode::Assistant, "Assistent"), (Mode::Chat, "Chat"), (Mode::Image, "Bild")] {
-                    let l = crate::i18n::tr(l);
                     let n = self.hist.iter().filter(|c| c.mode() == m && (!self.hist_model_only || same_model(c))).count();
-                    if ui.selectable_label(mode == m, format!("{l} {n}")).clicked() {
+                    if n == 0 && mode != Some(m) {
+                        continue;
+                    }
+                    if ui.selectable_label(mode == Some(m), format!("{} {n}", crate::i18n::tr(l))).clicked() {
                         self.hist_mode = Some(m);
                     }
                 }
             });
             ui.horizontal(|ui| {
                 ui.add_space(6.0);
-                let label = if mode == Mode::Image { self.img_label() } else { self.label.clone() };
-                ui.checkbox(&mut self.hist_model_only, egui::RichText::new(format!("Nur {label}")).size(12.0)).on_hover_text(crate::i18n::tr("Nur Gespräche mit diesem Modell"));
+                let label = if mode == Some(Mode::Image) { self.img_label() } else { self.label.clone() };
+                ui.checkbox(&mut self.hist_model_only, egui::RichText::new(format!("{} {label}", crate::i18n::pick("Nur", "Only"))).size(12.0)).on_hover_text(crate::i18n::tr("Nur Gespräche mit diesem Modell"));
             });
             ui.horizontal(|ui| {
                 ui.add_space(6.0);
@@ -1162,11 +1171,28 @@ impl ChatView {
             let q = self.hist_query.to_lowercase();
             let mut delete: Option<String> = None;
             let mut renamed: Option<(String, String)> = None;
-            egui::ScrollArea::vertical().id_salt("ai_hist_list").max_height(340.0).auto_shrink([false, true]).show(ui, |ui| {
+            let max_h = (ui.ctx().screen_rect().height() * 0.6).clamp(240.0, 460.0);
+            egui::ScrollArea::vertical().id_salt("ai_hist_list").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_width(w - 8.0);
                 let mut any = false;
-                for c in self.hist.iter().filter(|c| c.mode() == mode && (!self.hist_model_only || same_model(c)) && (q.is_empty() || c.title.to_lowercase().contains(&q))) {
+                // nach Tagen gruppiert: Heute, Gestern, Diese Woche, Älter
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let mut last_group = "";
+                let mut list: Vec<&ChatMeta> = self.hist.iter().filter(|c| mode.is_none_or(|m| c.mode() == m) && (!self.hist_model_only || same_model(c)) && (q.is_empty() || c.title.to_lowercase().contains(&q))).collect();
+                list.sort_by(|a, b| b.updated.cmp(&a.updated));
+                for c in list {
                     any = true;
+                    let age = now.saturating_sub(c.updated) / 86_400;
+                    let group = match age {
+                        0 => "Heute",
+                        1 => "Gestern",
+                        2..=6 => "Diese Woche",
+                        _ => "Älter",
+                    };
+                    if group != last_group {
+                        ui::menu_label(ui, group);
+                        last_group = group;
+                    }
                     ui.horizontal(|ui| {
                         if let Some((id, t)) = &mut self.hist_rename {
                             if *id == c.id {
@@ -1182,7 +1208,7 @@ impl ChatView {
                         let rw = (w - 8.0 - 64.0).max(120.0);
                         let (rect, resp) = ui.allocate_exact_size(vec2(rw, 36.0), Sense::click());
                         if resp.hovered() || current {
-                            ui.painter().rect_filled(rect, 6.0, if current { th.sel } else { th.hover });
+                            ui.painter().rect_filled(rect, crate::ui::rad(6.0), if current { th.sel } else { th.hover });
                         }
                         // Titel auf die Zeilenbreite kürzen
                         let p = ui.painter_at(rect.shrink2(vec2(6.0, 0.0)));
@@ -1194,7 +1220,14 @@ impl ChatView {
                             if t.len() < c.title.len() { format!("{}…", t.trim_end()) } else { t }
                         });
                         p.text(pos2(rect.left() + 8.0, rect.top() + 4.0), egui::Align2::LEFT_TOP, title, FontId::proportional(13.0), th.text);
-                        p.text(pos2(rect.left() + 8.0, rect.bottom() - 4.0), egui::Align2::LEFT_BOTTOM, format!("{} · {} Nachricht(en)", fmt_time(c.updated), c.messages), FontId::proportional(11.0), th.sub);
+                        let kind = crate::i18n::tr(match c.mode() {
+                            Mode::Agent => "Agent",
+                            Mode::Assistant => "Assistent",
+                            Mode::Chat => "Chat",
+                            Mode::Image => "Bild",
+                        });
+                        let place = if c.editor { " · Explorer" } else { "" };
+                        p.text(pos2(rect.left() + 8.0, rect.bottom() - 4.0), egui::Align2::LEFT_BOTTOM, format!("{kind}{place} · {} · {} {}", fmt_time(c.updated), c.messages, crate::i18n::pick("Nachr.", "msgs")), FontId::proportional(11.0), th.sub);
                         if resp.on_hover_text(&c.title).clicked() && !current {
                             open = Some(c.id.clone());
                         }
@@ -1207,7 +1240,7 @@ impl ChatView {
                     });
                 }
                 if !any {
-                    ui::menu_label(ui, "   noch keine Gespräche in diesem Bereich");
+                    ui::menu_label(ui, "   noch keine Gespräche");
                 }
             });
             if let Some(id) = delete {
@@ -1523,7 +1556,7 @@ impl ChatView {
                 ui.label(egui::RichText::new(crate::i18n::tr("Stil")).size(12.0).color(th.sub));
                 for (i, (name, add, _)) in STYLES.iter().enumerate() {
                     let on = self.img_style == Some(i);
-                    let b = egui::Button::new(egui::RichText::new(*name).size(12.0).color(if on { th.on_accent() } else { th.text })).fill(if on { th.accent } else { th.field }).stroke(Stroke::new(1.0, if on { th.accent } else { th.line })).rounding(Rounding::same(11.0));
+                    let b = egui::Button::new(egui::RichText::new(*name).size(12.0).color(if on { th.on_accent() } else { th.text })).fill(if on { th.accent } else { th.field }).stroke(Stroke::new(1.0, if on { th.accent } else { th.line })).rounding(Rounding::same(crate::ui::rad(11.0)));
                     if ui.add(b).on_hover_text(format!("Ergänzt den Prompt um: {add}")).clicked() {
                         self.img_style = if on { None } else { Some(i) };
                     }
@@ -1535,7 +1568,7 @@ impl ChatView {
             egui::Frame::none()
                 .fill(th.field)
                 .stroke(Stroke::new(1.0, th.line))
-                .rounding(Rounding::same(12.0))
+                .rounding(Rounding::same(crate::ui::rad(12.0)))
                 .inner_margin(Margin { left: 12.0, right: 8.0, top: 8.0, bottom: 8.0 })
                 .show(ui, |ui| {
                     attach_chips(ui, th, &mut self.attach, &self.thumbs);
@@ -1666,7 +1699,7 @@ impl ChatView {
                     let mut save = enter && ready;
                     ui.horizontal(|ui| {
                         let txt = th.on_accent();
-                        let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Speichern")).strong().color(if ready { txt } else { th.sub })).fill(if ready { th.accent } else { th.field }).min_size(egui::vec2(110.0, 32.0)).rounding(8.0);
+                        let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Speichern")).strong().color(if ready { txt } else { th.sub })).fill(if ready { th.accent } else { th.field }).min_size(egui::vec2(110.0, 32.0)).rounding(crate::ui::rad(8.0));
                         if ui.add_enabled(ready, b).clicked() {
                             save = true;
                         }
@@ -1684,7 +1717,7 @@ impl ChatView {
                             None
                         };
                         if let Some(page) = page {
-                            if ui.add(egui::Button::new(crate::i18n::tr("Schlüssel erstellen …")).min_size(egui::vec2(0.0, 32.0)).rounding(8.0)).on_hover_text(page).clicked() {
+                            if ui.add(egui::Button::new(crate::i18n::tr("Schlüssel erstellen …")).min_size(egui::vec2(0.0, 32.0)).rounding(crate::ui::rad(8.0))).on_hover_text(page).clicked() {
                                 let _ = open::that_detached(page);
                             }
                         }
@@ -1908,7 +1941,7 @@ impl ChatView {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
                             let sel = i == self.skill_sel;
                             if sel || resp.hovered() {
-                                ui.painter().rect_filled(r, 6.0, if sel { th.sel } else { th.hover });
+                                ui.painter().rect_filled(r, crate::ui::rad(6.0), if sel { th.sel } else { th.hover });
                             }
                             if sel && (down || up) {
                                 ui.scroll_to_rect(r, None);
@@ -1935,7 +1968,7 @@ impl ChatView {
             egui::Frame::none()
                 .fill(th.field)
                 .stroke(Stroke::new(1.0, th.line))
-                .rounding(Rounding::same(12.0))
+                .rounding(Rounding::same(crate::ui::rad(12.0)))
                 .inner_margin(Margin { left: 12.0, right: 8.0, top: 8.0, bottom: 8.0 })
                 .show(ui, |ui| {
                     attach_chips(ui, th, &mut self.attach, &self.thumbs);
@@ -2134,7 +2167,7 @@ fn attach_chips(ui: &mut egui::Ui, th: &Theme, attach: &mut Vec<PathBuf>, thumbs
             let w = 36.0 + 10.0 + g.size().x.max(48.0) + 34.0;
             let (r, resp) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
             let pnt = ui.painter();
-            pnt.rect(r, 9.0, if resp.hovered() { th.hover } else { th.panel }, Stroke::new(1.0, th.line));
+            pnt.rect(r, crate::ui::rad(9.0), if resp.hovered() { th.hover } else { th.panel }, Stroke::new(1.0, th.line));
             // Vorschau bzw. Datei-Symbol
             let ir = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(32.0, 32.0));
             match is_image(p).then(|| thumb(ui, p, thumbs)).flatten() {
@@ -2142,7 +2175,7 @@ fn attach_chips(ui: &mut egui::Ui, th: &Theme, attach: &mut Vec<PathBuf>, thumbs
                     pnt.image(t.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
                 None => {
-                    pnt.rect_filled(ir, 6.0, th.field);
+                    pnt.rect_filled(ir, crate::ui::rad(6.0), th.field);
                     ui::draw(pnt, Rect::from_center_size(ir.center(), vec2(16.0, 16.0)), Ic::Docs, th.sub);
                 }
             }
@@ -2179,11 +2212,11 @@ fn ref_strip(ui: &mut egui::Ui, th: &Theme, files: &[PathBuf], thumbs: &std::cel
             if is_image(p) {
                 if let Some(t) = thumb(ui, p, thumbs) {
                     let k = 96.0 / t.size_vec2().max_elem();
-                    ui.add(egui::Image::new((t.id(), t.size_vec2() * k)).rounding(8.0)).on_hover_text(p.display().to_string());
+                    ui.add(egui::Image::new((t.id(), t.size_vec2() * k)).rounding(crate::ui::rad(8.0))).on_hover_text(p.display().to_string());
                     continue;
                 }
             }
-            egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.line)).rounding(8.0).inner_margin(Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
+            egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(8.0)).inner_margin(Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                     ui::draw(ui.painter(), ir, Ic::Docs, th.sub);
@@ -2247,7 +2280,7 @@ fn images_grid(ui: &mut egui::Ui, th: &Theme, files: &[PathBuf], thumbs: &std::c
             match tex {
                 Some(t) => {
                     let size = t.size_vec2() * (320.0f32.min(col_w - 40.0) / t.size_vec2().max_elem());
-                    let r = ui.add(egui::Image::new((t.id(), size)).rounding(8.0).sense(Sense::click())).on_hover_text(format!("{}\nKlick: in neuem Tab ansehen", f.display()));
+                    let r = ui.add(egui::Image::new((t.id(), size)).rounding(crate::ui::rad(8.0)).sense(Sense::click())).on_hover_text(format!("{}\nKlick: in neuem Tab ansehen", f.display()));
                     if r.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
@@ -2360,7 +2393,7 @@ fn mode_switch(ui: &mut egui::Ui, th: &Theme, cur: &mut Mode, enabled: bool, wid
 fn chip(ui: &mut egui::Ui, th: &Theme, text: &str) -> egui::Response {
     let g = ui.fonts(|f| f.layout_no_wrap(text.to_string(), FontId::proportional(13.0), th.text));
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 28.0, 32.0), Sense::click());
-    ui.painter().rect(r, 16.0, if resp.hovered() { th.hover } else { th.panel }, Stroke::new(1.0, th.line));
+    ui.painter().rect(r, crate::ui::rad(16.0), if resp.hovered() { th.hover } else { th.panel }, Stroke::new(1.0, th.line));
     ui.painter().galley(pos2(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, th.text);
     ui.add_space(4.0);
     resp
@@ -2370,7 +2403,7 @@ fn centered_card(ui: &mut egui::Ui, th: &Theme, add: impl FnOnce(&mut egui::Ui))
     ui.add_space(24.0);
     let w = (ui.available_width() - 32.0).clamp(200.0, 520.0);
     ui.vertical_centered(|ui| {
-        egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(12.0)).inner_margin(Margin::same(18.0)).show(ui, |ui| {
+        egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(12.0))).inner_margin(Margin::same(18.0)).show(ui, |ui| {
             ui.set_width(w - 36.0);
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), add);
         });
@@ -2426,7 +2459,7 @@ fn assistant_msg(ui: &mut egui::Ui, th: &Theme, text: &str) {
 /// Codeblock mit Kopfzeile (Sprache, „Kopieren“).
 fn code_block(ui: &mut egui::Ui, th: &Theme, lang: &str, code: &str, n: usize) {
     let id = ui.id().with(("code", n, code.len()));
-    egui::Frame::none().fill(th.ed_bg).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(8.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.ed_bg).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(8.0))).show(ui, |ui| {
         ui.set_width(ui.available_width());
         egui::Frame::none().fill(th.panel).rounding(Rounding { nw: 8.0, ne: 8.0, sw: 0.0, se: 0.0 }).inner_margin(Margin::symmetric(10.0, 3.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -2438,7 +2471,7 @@ fn code_block(ui: &mut egui::Ui, th: &Theme, lang: &str, code: &str, n: usize) {
                     let g = ui.fonts(|f| f.layout_no_wrap(label.to_string(), FontId::proportional(11.5), th.sub));
                     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 26.0, 20.0), Sense::click());
                     if resp.hovered() {
-                        ui.painter().rect_filled(r, 4.0, th.hover);
+                        ui.painter().rect_filled(r, crate::ui::rad(4.0), th.hover);
                     }
                     ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 10.0, r.center().y), vec2(12.0, 12.0)), ic, th.sub);
                     ui.painter().galley(pos2(r.left() + 20.0, r.center().y - g.size().y / 2.0), g, th.sub);
@@ -2474,7 +2507,7 @@ fn step_row(ui: &mut egui::Ui, th: &Theme, tool: &str, detail: &str, res: Option
         Some(_) => th.sub,
         None => th.accent,
     };
-    egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(8.0)).inner_margin(Margin::symmetric(10.0, 5.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(8.0))).inner_margin(Margin::symmetric(10.0, 5.0)).show(ui, |ui| {
         ui.set_width(ui.available_width() - 30.0);
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
@@ -2525,7 +2558,7 @@ fn call_card(ui: &mut egui::Ui, th: &Theme, c: &CallView, active: bool) -> Optio
     egui::Frame::none()
         .fill(th.panel)
         .stroke(Stroke::new(if c.state == CallState::Ask { 1.5 } else { 1.0 }, if c.state == CallState::Ask { th.accent } else { th.line }))
-        .rounding(Rounding::same(10.0))
+        .rounding(Rounding::same(crate::ui::rad(10.0)))
         .inner_margin(Margin::symmetric(14.0, 10.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width() - 30.0);
@@ -2567,10 +2600,10 @@ fn call_card(ui: &mut egui::Ui, th: &Theme, c: &CallView, active: bool) -> Optio
             if c.state == CallState::Ask && active {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Übernehmen")).color(th.on_accent()).strong()).fill(th.accent).rounding(Rounding::same(8.0))).clicked() {
+                    if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Übernehmen")).color(th.on_accent()).strong()).fill(th.accent).rounding(Rounding::same(crate::ui::rad(8.0)))).clicked() {
                         decision = Some(true);
                     }
-                    if ui.add(egui::Button::new(crate::i18n::tr("Ablehnen")).rounding(Rounding::same(8.0))).clicked() {
+                    if ui.add(egui::Button::new(crate::i18n::tr("Ablehnen")).rounding(Rounding::same(crate::ui::rad(8.0)))).clicked() {
                         decision = Some(false);
                     }
                 });
@@ -2590,7 +2623,7 @@ fn shell_output(ui: &mut egui::Ui, th: &Theme, text: &str, err: bool, id: &str) 
         let ok_col = crate::gitui::status_color(crate::git::St::Added, th);
         ui.label(egui::RichText::new(h).size(12.0).strong().color(if err { th.danger } else { ok_col }));
     }
-    egui::Frame::none().fill(th.ed_bg).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(6.0)).inner_margin(Margin::same(8.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.ed_bg).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(6.0))).inner_margin(Margin::same(8.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         egui::ScrollArea::vertical().id_salt(("shell_out", id)).max_height(220.0).stick_to_bottom(true).auto_shrink([false, true]).show(ui, |ui| {
             ui.add(egui::Label::new(egui::RichText::new(body.trim_end()).monospace().size(12.0).color(th.ed_text)).wrap().selectable(true));

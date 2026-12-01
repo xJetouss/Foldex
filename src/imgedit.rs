@@ -170,6 +170,8 @@ pub struct ImageEditor {
     sam_low: Option<Vec<f32>>,
     /// Breite der rechten Spalte (ziehbar)
     panel_w: f32,
+    /// Handy: Einstellungen des Werkzeugs unten eingeblendet (sonst bekommt das Bild den ganzen Platz)
+    phone_panel: bool,
     chain: Chain,
     /// „Objekt entfernen“: Lücke aus der Umgebung füllen statt durchsichtig
     obj_fill: bool,
@@ -281,6 +283,7 @@ impl ImageEditor {
             embed: None,
             sam_low: None,
             panel_w: PANEL_W.load(std::sync::atomic::Ordering::Relaxed) as f32,
+            phone_panel: false,
             chain: Chain::default(),
             obj_fill: true,
             txt_prompt: String::new(),
@@ -433,13 +436,19 @@ impl ImageEditor {
         let mut out = None;
         // Handy (schmal): Einstellungen unter dem Bild statt rechts daneben, Kopfzeile nur mit Symbolen
         let phone = rect.width() < 600.0;
-        let top = Rect::from_min_size(rect.min, vec2(rect.width(), 46.0));
-        let left = Rect::from_min_max(pos2(rect.left(), top.bottom()), pos2(rect.left() + 96.0, rect.bottom() - 26.0));
-        let status = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 26.0), rect.max);
+        let top = Rect::from_min_size(rect.min, vec2(rect.width(), if phone { 52.0 } else { 46.0 }));
+        // Handy: Bild über die volle Breite; Werkzeuge als eine Leiste ganz unten, Einstellungen nur auf Wunsch
+        let strip_h = 60.0;
+        let left = if phone {
+            Rect::from_min_max(pos2(rect.left(), rect.bottom() - strip_h), rect.max)
+        } else {
+            Rect::from_min_max(pos2(rect.left(), top.bottom()), pos2(rect.left() + 96.0, rect.bottom() - 26.0))
+        };
+        let status = if phone { Rect::from_min_max(pos2(rect.left(), left.top()), pos2(rect.right(), left.top())) } else { Rect::from_min_max(pos2(rect.left(), rect.bottom() - 26.0), rect.max) };
         let (right, canvas) = if phone {
-            let panel_h = (rect.height() * 0.42).max(220.0);
-            let right = Rect::from_min_max(pos2(left.right(), status.top() - panel_h), pos2(rect.right(), status.top()));
-            (right, Rect::from_min_max(pos2(left.right(), top.bottom()), pos2(rect.right(), right.top())))
+            let panel_h = if self.phone_panel { (rect.height() * 0.40).max(200.0) } else { 0.0 };
+            let right = Rect::from_min_max(pos2(rect.left(), left.top() - panel_h), pos2(rect.right(), left.top()));
+            (right, Rect::from_min_max(pos2(rect.left(), top.bottom()), pos2(rect.right(), right.top())))
         } else {
             // rechte Spalte: am linken Rand ziehbar, die Zeichenfläche behält mindestens 240 px
             let panel_w = self.panel_w.clamp(200.0, (rect.width() - 96.0 - 240.0).max(200.0));
@@ -536,9 +545,28 @@ impl ImageEditor {
             });
         });
         ui.painter().line_segment([top.left_bottom(), top.right_bottom()], Stroke::new(1.0, th.line));
-        self.tools_ui(ui, th, left);
-        self.panel_ui(ui, th, right);
+        if phone {
+            self.tools_strip(ui, th, left);
+            if self.phone_panel {
+                self.panel_ui(ui, th, right);
+            }
+        } else {
+            self.tools_ui(ui, th, left);
+            self.panel_ui(ui, th, right);
+        }
         self.canvas_ui(ui, th, canvas);
+        if phone {
+            // Meldungen (gespeichert, Fehler) als Hinweis über dem Bild statt in einer Statuszeile
+            if let Some((err, m)) = &self.msg {
+                let g = ui.fonts(|f| f.layout_no_wrap(m.clone(), egui::FontId::proportional(13.0), Color32::WHITE));
+                let r = Rect::from_center_size(pos2(canvas.center().x, canvas.bottom() - 26.0), g.size() + vec2(24.0, 14.0));
+                ui.painter().rect_filled(r, 16.0, if *err { th.danger } else { Color32::from_black_alpha(190) });
+                ui.painter().galley(r.center() - g.size() / 2.0, g, Color32::WHITE);
+            }
+            self.ai_ask_popup(&ctx, th, rect);
+            self.keys(ui, canvas, &mut out);
+            return out;
+        }
         // Statuszeile
         ui.painter().rect_filled(status, 0.0, th.bg);
         ui.painter().line_segment([status.left_top(), status.right_top()], Stroke::new(1.0, th.line));
@@ -548,8 +576,8 @@ impl ImageEditor {
             s = format!("x {:.0}  y {:.0}  ·  RGBA {} {} {} {}  ·  {s}", p.x, p.y, c[0], c[1], c[2], c[3]);
             // Farbe unter dem Zeiger als kleines Feld
             let sw = Rect::from_center_size(status.left_center() + vec2(16.0, 0.0), vec2(12.0, 12.0));
-            ui.painter().rect_filled(sw, 2.0, c32(*c));
-            ui.painter().rect_stroke(sw, 2.0, Stroke::new(1.0, th.line));
+            ui.painter().rect_filled(sw, crate::ui::rad(2.0), c32(*c));
+            ui.painter().rect_stroke(sw, crate::ui::rad(2.0), Stroke::new(1.0, th.line));
         }
         if let Some(r) = self.sel {
             s = format!("Auswahl {} × {}  ·  {s}", r.x1 - r.x0, r.y1 - r.y0);
@@ -649,6 +677,45 @@ impl ImageEditor {
         self.pan += at - after;
     }
 
+    /// Handy: Werkzeuge in einer waagerechten Leiste (wischbar), Farbe und Knopf „Optionen“ rechts
+    fn tools_strip(&mut self, ui: &mut egui::Ui, th: &Theme, r: Rect) {
+        ui.painter().rect_filled(r, 0.0, th.bg);
+        ui.painter().line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, th.line));
+        let side_w = 118.0;
+        let tools_r = Rect::from_min_max(r.min + vec2(6.0, 6.0), pos2(r.right() - side_w, r.bottom() - 6.0));
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(tools_r), |ui| {
+            egui::ScrollArea::horizontal().id_salt("imgedit_strip").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (t, e, name, _, tip) in TOOLS {
+                        if edicons::tool(ui, th, *e, self.tool == *t, &format!("{name}\n{tip}")).clicked() {
+                            if self.tool == *t {
+                                // nochmals tippen: Optionen ein-/ausblenden
+                                self.phone_panel = !self.phone_panel;
+                            } else {
+                                self.tool = *t;
+                            }
+                            self.fit_next = true;
+                        }
+                    }
+                });
+            });
+        });
+        let side = Rect::from_min_max(pos2(r.right() - side_w, r.top() + 6.0), r.max - vec2(8.0, 6.0));
+        ui.painter().line_segment([pos2(side.left(), r.top() + 12.0), pos2(side.left(), r.bottom() - 12.0)], Stroke::new(1.0, th.line));
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(side.shrink2(vec2(6.0, 0.0))), |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().interact_size = vec2(34.0, 34.0);
+                ui.color_edit_button_srgba(&mut self.color).on_hover_text(crate::i18n::tr("Farbe"));
+                if edicons::tool(ui, th, E::Sliders, self.phone_panel, "Optionen").clicked() {
+                    self.phone_panel = !self.phone_panel;
+                    self.fit_next = true;
+                }
+            });
+        });
+    }
+
     /// Werkzeugleiste: Icons in zwei Spalten, darunter Farbe/Zweitfarbe
     fn tools_ui(&mut self, ui: &mut egui::Ui, th: &Theme, r: Rect) {
         ui.painter().rect_filled(r, 0.0, th.bg);
@@ -709,7 +776,7 @@ impl ImageEditor {
                 }
                 section(ui, th, "img_size", E::Resize, "Größe", false, |ui| self.image_ui(ui, th));
                 section(ui, th, "img_save", E::Save, "Speichern", false, |ui| {
-                    ui.add(egui::Slider::new(&mut self.jpeg_q, 40..=100).text("JPEG-Qualität"));
+                    ui.add(egui::Slider::new(&mut self.jpeg_q, 40..=100).text(crate::i18n::tr("JPEG-Qualität")));
                     ui.label(egui::RichText::new(crate::i18n::tr("PNG, WebP und TIFF behalten Durchsichtigkeit; JPEG und BMP bekommen weißen Hintergrund.")).size(11.0).color(th.sub));
                 });
             });
@@ -718,29 +785,29 @@ impl ImageEditor {
 
     fn tool_options(&mut self, ui: &mut egui::Ui, th: &Theme) {
         if let Some((_, e, name, _, _)) = TOOLS.iter().find(|t| t.0 == self.tool) {
-            edicons::heading(ui, th, *e, name);
+            edicons::heading(ui, th, *e, crate::i18n::tr(name));
         }
         match self.tool {
             Tool::Brush | Tool::Eraser => {
-                ui.add(egui::Slider::new(&mut self.size, 1.0..=500.0).logarithmic(true).text("Größe  [ ]"));
-                ui.add(egui::Slider::new(&mut self.hardness, 0.0..=1.0).text("Härte"));
-                ui.add(egui::Slider::new(&mut self.flow, 0.02..=1.0).text("Deckkraft"));
+                ui.add(egui::Slider::new(&mut self.size, 1.0..=500.0).logarithmic(true).text(crate::i18n::tr("Größe  [ ]")));
+                ui.add(egui::Slider::new(&mut self.hardness, 0.0..=1.0).text(crate::i18n::tr("Härte")));
+                ui.add(egui::Slider::new(&mut self.flow, 0.02..=1.0).text(crate::i18n::tr("Deckkraft")));
             }
             Tool::Line | Tool::Arrow => {
-                ui.add(egui::Slider::new(&mut self.size, 1.0..=200.0).logarithmic(true).text("Stärke"));
+                ui.add(egui::Slider::new(&mut self.size, 1.0..=200.0).logarithmic(true).text(crate::i18n::tr("Stärke")));
             }
             Tool::Rect | Tool::Ellipse => {
-                ui.add(egui::Slider::new(&mut self.size, 1.0..=200.0).logarithmic(true).text("Randstärke"));
+                ui.add(egui::Slider::new(&mut self.size, 1.0..=200.0).logarithmic(true).text(crate::i18n::tr("Randstärke")));
                 ui.checkbox(&mut self.filled, crate::i18n::tr("Gefüllt (Zweitfarbe)"));
             }
             Tool::Fill => {
-                ui.add(egui::Slider::new(&mut self.tolerance, 0.0..=255.0).text("Toleranz"));
+                ui.add(egui::Slider::new(&mut self.tolerance, 0.0..=255.0).text(crate::i18n::tr("Toleranz")));
             }
             Tool::Blur | Tool::Pixelate => {
                 ui.add(egui::Slider::new(&mut self.size, 2.0..=100.0).text(if self.tool == Tool::Blur { "Stärke" } else { "Blockgröße" }));
             }
             Tool::Text => {
-                ui.add(egui::Slider::new(&mut self.font_px, 8.0..=400.0).logarithmic(true).text("Schriftgröße"));
+                ui.add(egui::Slider::new(&mut self.font_px, 8.0..=400.0).logarithmic(true).text(crate::i18n::tr("Schriftgröße")));
                 ui.add(egui::TextEdit::multiline(&mut self.text).desired_rows(3).desired_width(f32::INFINITY).hint_text(crate::i18n::tr("Text …")));
                 let can = self.text_at.is_some() && !self.text.trim().is_empty();
                 ui.horizontal(|ui| {
@@ -833,7 +900,7 @@ impl ImageEditor {
         }
         let Some((_, hst)) = &self.hist else { return };
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), egui::Sense::hover());
-        ui.painter().rect_filled(r, 6.0, th.field);
+        ui.painter().rect_filled(r, crate::ui::rad(6.0), th.field);
         let max = hst.iter().flat_map(|c| c.iter()).copied().max().unwrap_or(1).max(1) as f32;
         let cols = [Color32::from_rgba_unmultiplied(230, 70, 70, 140), Color32::from_rgba_unmultiplied(70, 200, 90, 140), Color32::from_rgba_unmultiplied(70, 120, 240, 140)];
         for (c, col) in cols.iter().enumerate() {
@@ -1542,7 +1609,7 @@ impl ImageEditor {
         if let Some(j) = &self.ai {
             let (frac, text) = j.prog.get();
             let mut cancel = false;
-            egui::Frame::none().fill(th.field).rounding(6.0).inner_margin(8.0).show(ui, |ui| {
+            egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(8.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     edicons::heading(ui, th, E::Sparkle, &j.what);
@@ -1590,7 +1657,7 @@ impl ImageEditor {
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .fixed_size(vec2(420.0, 0.0))
-            .frame(egui::Frame::window(&ctx.style()).fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(10.0).inner_margin(18.0))
+            .frame(egui::Frame::window(&ctx.style()).fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(10.0)).inner_margin(18.0))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
@@ -1600,7 +1667,7 @@ impl ImageEditor {
                 ui.add_space(4.0);
                 ui.label(format!("Für „{what}“ fehlen noch:"));
                 ui.add_space(4.0);
-                egui::Frame::none().fill(th.field).rounding(6.0).inner_margin(10.0).show(ui, |ui| {
+                egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(10.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     for a in miss {
                         ui.horizontal(|ui| {
@@ -1809,7 +1876,7 @@ impl ImageEditor {
             }
         });
         if c.bg == Bg::Blur {
-            ui.add(egui::Slider::new(&mut c.blur, 1.0..=40.0).text("Unschärfe").fixed_decimals(0));
+            ui.add(egui::Slider::new(&mut c.blur, 1.0..=40.0).text(crate::i18n::tr("Unschärfe")).fixed_decimals(0));
         }
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("3  Hochskalieren"));
@@ -1932,7 +1999,7 @@ pub fn models_settings_ui(ui: &mut egui::Ui, th: &Theme) {
     let mut set_msg: Option<(bool, String)> = None;
     for (a, used) in cat {
         let on = localai::installed(a);
-        egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(8.0).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
+        egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(8.0)).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());

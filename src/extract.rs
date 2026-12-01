@@ -21,6 +21,12 @@ pub fn is_archive(name: &str) -> bool {
     SUFFIXES.iter().any(|s| l.ends_with(s))
 }
 
+/// Doppelklick entpackt statt zu öffnen: echte Archive, nicht APK/JAR/WAR (Apps) und Comics (CBZ/CBR).
+pub fn extract_on_open(name: &str) -> bool {
+    let l = name.to_lowercase();
+    is_archive(&l) && ![".apk", ".jar", ".war", ".cbz", ".cbr"].iter().any(|s| l.ends_with(s))
+}
+
 /// Ordnername für „In Ordner entpacken“: Dateiname ohne Archiv-Endung.
 pub fn folder_name(name: &str) -> String {
     let l = name.to_lowercase();

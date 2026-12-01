@@ -159,7 +159,7 @@ impl PdfView {
         let n = self.pages.len();
         // Kopfzeile: aktuelle Seite, Kopieren
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(format!("Seite {} von {n}", self.current + 1)).size(12.0).color(th.sub));
+            ui.label(egui::RichText::new(if crate::i18n::english() { format!("Page {} of {n}", self.current + 1) } else { format!("Seite {} von {n}", self.current + 1) }).size(12.0).color(th.sub));
             if self.busy {
                 ui.spinner();
             }
@@ -228,7 +228,7 @@ impl PdfView {
                 let r = Rect::from_min_size(origin + vec2(0.0, y), vec2(w, ph));
                 // Schatten und weißes Blatt, darauf die Seite (notfalls in niedriger Auflösung, bis die scharfe da ist)
                 ui.painter().rect_filled(r.translate(vec2(0.0, 2.0)), 2.0, Color32::from_black_alpha(40));
-                ui.painter().rect_filled(r, 2.0, Color32::WHITE);
+                ui.painter().rect_filled(r, crate::ui::rad(2.0), Color32::WHITE);
                 match self.tex.get(&(i as u32)) {
                     Some((_, t)) => {
                         ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -237,7 +237,7 @@ impl PdfView {
                         ui.put(Rect::from_center_size(r.center(), vec2(22.0, 22.0)), egui::Spinner::new().color(Color32::from_gray(150)));
                     }
                 }
-                ui.painter().rect_stroke(r, 2.0, Stroke::new(1.0, th.line));
+                ui.painter().rect_stroke(r, crate::ui::rad(2.0), Stroke::new(1.0, th.line));
                 // markierbarer Text der Seite; die Markierung gilt immer für eine Seite
                 if let Some(ws) = self.words.get(&(i as u32)) {
                     let mine = self.sel.0 == Some(i as u32);
@@ -473,7 +473,71 @@ fn doc_is_protected(e: &windows::core::Error) -> bool {
     e.code().0 as u32 == 0x8007_0056
 }
 
-#[cfg(not(windows))]
+/// Android: Seiten mit dem eingebauten PdfRenderer; Text kopieren und Texterkennung gibt es dort nicht
+#[cfg(target_os = "android")]
+fn worker(path: PathBuf, req: Receiver<Req>, tx: Sender<Msg>, ctx: egui::Context) {
+    let send = |m: Msg| {
+        let ok = tx.send(m).is_ok();
+        ctx.request_repaint();
+        ok
+    };
+    match crate::android::pdf_sizes(&path) {
+        Ok(s) if !s.is_empty() => {
+            if !send(Msg::Info(s)) {
+                return;
+            }
+        }
+        Ok(_) => {
+            send(Msg::Err("keine Seiten".into()));
+            return;
+        }
+        Err(_) => {
+            send(Msg::Err(crate::i18n::pick("Das PDF lässt sich nicht öffnen (beschädigt oder kennwortgeschützt)", "The PDF can't be opened (damaged or password-protected)").into()));
+            return;
+        }
+    }
+    while let Ok(first) = req.recv() {
+        let mut queue = vec![first];
+        queue.extend(req.try_iter());
+        let mut seen = HashSet::new();
+        let mut renders: Vec<(u32, u32)> = Vec::new();
+        for r in queue.into_iter().rev() {
+            match r {
+                Req::Render(i, w) => {
+                    if seen.insert(i) {
+                        renders.insert(0, (i, w));
+                    }
+                }
+                Req::Text(_) => {
+                    if !send(Msg::Text(Err(crate::i18n::pick("Text kopieren gibt es auf Android nicht", "Copying text isn't available on Android").into()))) {
+                        return;
+                    }
+                }
+                Req::Ocr(i) => {
+                    if !send(Msg::Words(i, Vec::new())) {
+                        return;
+                    }
+                }
+                Req::Image(i) => {
+                    if !send(Msg::Note(crate::i18n::pick("Seite als Bild kopieren gibt es auf Android nicht", "Copying a page as image isn't available on Android").into())) {
+                        return;
+                    }
+                    let _ = i;
+                }
+            }
+        }
+        for (i, w) in renders {
+            if let Ok((pw, ph, px)) = crate::android::pdf_render(&path, i, w.min(MAX_PX)) {
+                let ci = egui::ColorImage::from_rgba_unmultiplied([pw, ph], &px);
+                if !send(Msg::Page(i, w, ci)) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 fn worker(_path: PathBuf, _req: Receiver<Req>, tx: Sender<Msg>, ctx: egui::Context) {
     let _ = tx.send(Msg::Err("PDF-Vorschau gibt es nur unter Windows".into()));
     ctx.request_repaint();

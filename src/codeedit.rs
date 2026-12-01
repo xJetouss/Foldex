@@ -91,6 +91,9 @@ pub struct CodeEdit {
     /// Sprung zu einer Zeile (aus der Symbolliste), wird beim nächsten Zeichnen ausgeführt
     jump: Option<usize>,
     scroll_to: Option<f32>,
+    /// Touch: Wischen scrollt (statt Zeilen zu markieren); Lage der Bildlaufleiste im letzten Bild
+    touch_scroll: bool,
+    scroll_y: f32,
     /// Vorschlag per Mausklick gewählt: im nächsten Bild übernehmen
     click_accept: bool,
     /// nur für Bildschirmfotos: (Zeile, Text) tippen
@@ -158,6 +161,8 @@ impl CodeEdit {
             popup: None,
             jump: None,
             scroll_to: None,
+            touch_scroll: false,
+            scroll_y: 0.0,
             click_accept: false,
             dev_type: None,
             caret: None,
@@ -184,8 +189,8 @@ impl CodeEdit {
     pub fn show(&mut self, ui: &mut egui::Ui, th: &Theme, text: &mut dyn egui::TextBuffer, editable: bool, ext: &str, hl: Option<&Highlight>, size: egui::Vec2) -> bool {
         let font = FontId::monospace(12.5);
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        ui.painter().rect_filled(rect, 6.0, th.ed_bg);
-        ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, th.line));
+        ui.painter().rect_filled(rect, crate::ui::rad(6.0), th.ed_bg);
+        ui.painter().rect_stroke(rect, crate::ui::rad(6.0), Stroke::new(1.0, th.line));
         let inner = rect.shrink(1.0);
         let lines = text.as_str().bytes().filter(|b| *b == b'\n').count() + 1;
         let gutter = format!("{lines}").len() as f32 * 8.0 + 14.0;
@@ -231,6 +236,25 @@ impl CodeEdit {
 
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
         let mut sa = egui::ScrollArea::vertical().id_salt(self.id.with("scroll")).auto_shrink([false, false]);
+        // Touch (Handy): senkrechtes Wischen scrollt den Text; erst langes Drücken und dann Ziehen markiert
+        let touch = cfg!(target_os = "android") || ui.input(|i| i.any_touches());
+        if touch {
+            let (down, pos, origin, delta, t0, now) = ui.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos(), i.pointer.press_origin(), i.pointer.delta(), i.pointer.press_start_time(), i.time));
+            match (down, pos, origin) {
+                (true, Some(p), Some(o)) if inner.contains(o) => {
+                    let d = p - o;
+                    if !self.touch_scroll && d.length() > 10.0 && d.y.abs() > d.x.abs() && now - t0.unwrap_or(now) < 0.45 {
+                        self.touch_scroll = true;
+                    }
+                }
+                (true, ..) => {}
+                _ => self.touch_scroll = false,
+            }
+            if self.touch_scroll && self.scroll_to.is_none() {
+                self.scroll_to = Some(self.scroll_y - delta.y);
+            }
+        }
+        let gesture = self.touch_scroll;
         if let Some(y) = self.scroll_to.take() {
             sa = sa.vertical_scroll_offset(y.max(0.0));
         }
@@ -268,7 +292,7 @@ impl CodeEdit {
         };
         let mut changed = false;
         let mut out_state = None;
-        sa.show(&mut child, |ui| {
+        let so = sa.show(&mut child, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let (g, _) = ui.allocate_exact_size(vec2(gutter + 4.0, 1.0), egui::Sense::hover());
@@ -280,7 +304,8 @@ impl CodeEdit {
                     .margin(egui::Margin::symmetric(0.0, 4.0))
                     .desired_width(ui.available_width() - 12.0)
                     .lock_focus(editable)
-                    .interactive(true)
+                    // beim Wischen nimmt das Textfeld nichts an (keine Markierung, keine Tastatur)
+                    .interactive(!gesture)
                     .layouter(&mut layouter);
                 let out = te.show(ui);
                 changed = out.response.changed();
@@ -304,6 +329,7 @@ impl CodeEdit {
                 out_state = Some((out, ui.min_rect().top()));
             });
         });
+        self.scroll_y = so.state.offset.y;
         let Some((out, content_top)) = out_state else { return changed };
 
         // Cursor: Zeile/Spalte, Sprung aus der Symbolliste
@@ -412,13 +438,13 @@ impl CodeEdit {
                         for (k, s) in p.items.iter().enumerate() {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(340.0), 22.0), egui::Sense::click());
                             if k == p.sel {
-                                ui.painter().rect_filled(r, 4.0, th.sel);
+                                ui.painter().rect_filled(r, crate::ui::rad(4.0), th.sel);
                             } else if resp.hovered() {
-                                ui.painter().rect_filled(r, 4.0, th.hover);
+                                ui.painter().rect_filled(r, crate::ui::rad(4.0), th.hover);
                             }
                             let (letter, what) = s.kind.badge();
                             let b = Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(15.0, 15.0));
-                            ui.painter().rect_filled(b, 3.0, s.kind.color(th).gamma_multiply(0.25));
+                            ui.painter().rect_filled(b, crate::ui::rad(3.0), s.kind.color(th).gamma_multiply(0.25));
                             ui.painter().text(b.center(), egui::Align2::CENTER_CENTER, letter, FontId::monospace(10.5), s.kind.color(th));
                             ui.painter().text(pos2(b.right() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, &s.name, FontId::monospace(12.5), th.text);
                             // Signatur der Definition (gekürzt) bzw. Art und Zeile

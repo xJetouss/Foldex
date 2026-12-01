@@ -758,14 +758,14 @@ impl Pane {
             return "Papierkorb".into();
         }
         if let Some(t) = &self.ctrash {
-            return format!("Papierkorb – {}", t.name);
+            return format!("{} – {}", crate::i18n::tr("Papierkorb"), t.name);
         }
         if self.start {
             return if self.start_settings { "Startseite anpassen".into() } else { "Start".into() };
         }
         // Android: „/storage/emulated/0“ ist der interne Speicher
         if cfg!(target_os = "android") && (self.cwd == std::path::Path::new("/storage/emulated/0") || self.cwd == std::path::Path::new("/sdcard")) {
-            return "Interner Speicher".into();
+            return crate::i18n::tr("Interner Speicher").into();
         }
         self.cwd
             .file_name()

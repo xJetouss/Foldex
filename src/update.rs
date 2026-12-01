@@ -46,6 +46,8 @@ pub enum State {
     UpToDate,
     Available(String),
     Downloading,
+    /// Android: neue APK geladen (Pfad) – ein Tippen in der Dateien-App installiert sie
+    Ready(String),
     Failed(String),
 }
 
@@ -91,13 +93,28 @@ impl Updater {
 
     /// Installer laden und still ausführen; danach muss Foldex sich beenden (Rückgabe Ok)
     pub fn install(&self, ctx: &eframe::egui::Context, done: impl FnOnce(Result<(), String>) + Send + 'static) {
-        // Android: die neue APK im Browser laden – Android fragt dann, ob die App aktualisiert werden soll
+        // Android: Foldex lädt die neue APK selbst nach „Download“ und öffnet den Ordner in der Dateien-App –
+        // dort installiert ein Tippen das Update (Foldex selbst darf keine Apps installieren: keine
+        // Installationsberechtigung, damit Play Protect die App nicht als riskant meldet)
         #[cfg(target_os = "android")]
         {
-            let _ = (ctx, done);
-            if let Err(e) = crate::android::open_url(APK_URL) {
-                *self.state.lock().unwrap() = State::Failed(format!("Download lässt sich nicht öffnen: {e}"));
+            let _ = done;
+            if matches!(self.state(), State::Downloading) {
+                return;
             }
+            *self.state.lock().unwrap() = State::Downloading;
+            let (st, got, total, ctx) = (self.state.clone(), self.got.clone(), self.total.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let s = match download_apk(&got, &total, &ctx) {
+                    Ok(p) => {
+                        let _ = p.parent().map(crate::android::show_in_files);
+                        State::Ready(p.display().to_string())
+                    }
+                    Err(e) => State::Failed(e),
+                };
+                *st.lock().unwrap() = s;
+                ctx.request_repaint();
+            });
         }
         #[cfg(not(target_os = "android"))]
         self.install_desktop(ctx, done);
@@ -122,15 +139,16 @@ fn stamp() -> std::path::PathBuf {
     dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("foldex").join("update-check.txt")
 }
 
-fn download_and_run(got: &AtomicU64, total: &AtomicU64, ctx: &eframe::egui::Context) -> Result<(), String> {
+/// Datei laden mit Fortschritt; `min` = Mindestgröße (sonst unvollständig)
+fn fetch(url: &str, dest: &std::path::Path, min: u64, got: &AtomicU64, total: &AtomicU64, ctx: &eframe::egui::Context) -> Result<(), String> {
     use std::io::{Read, Write};
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(20)).user_agent("Foldex").build();
-    let resp = agent.get(INSTALLER_URL).call().map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+    let resp = agent.get(url).call().map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
     let len: u64 = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     total.store(len, Relaxed);
     got.store(0, Relaxed);
-    let dest = std::env::temp_dir().join(format!("Foldex-Installer-{}.exe", std::process::id()));
-    let mut f = std::fs::File::create(&dest).map_err(|e| e.to_string())?;
+    let part = dest.with_extension("part");
+    let mut f = std::fs::File::create(&part).map_err(|e| e.to_string())?;
     let mut rd = resp.into_reader().take(512 << 20);
     let mut buf = vec![0u8; 1 << 16];
     loop {
@@ -143,10 +161,29 @@ fn download_and_run(got: &AtomicU64, total: &AtomicU64, ctx: &eframe::egui::Cont
         ctx.request_repaint();
     }
     drop(f);
-    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-    if size < 1 << 20 || (len > 0 && size != len) {
-        return Err("Der geladene Installer ist unvollständig".into());
+    let size = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    if size < min || (len > 0 && size != len) {
+        let _ = std::fs::remove_file(&part);
+        return Err("Der Download ist unvollständig".into());
     }
+    std::fs::rename(&part, dest).map_err(|e| e.to_string())
+}
+
+/// Android: neueste APK nach „Download/Foldex-<Version>.apk“ laden
+#[cfg(target_os = "android")]
+fn download_apk(got: &AtomicU64, total: &AtomicU64, ctx: &eframe::egui::Context) -> Result<std::path::PathBuf, String> {
+    let ver = latest().unwrap_or_else(|_| "neu".into());
+    let dir = std::path::PathBuf::from("/storage/emulated/0/Download");
+    let _ = std::fs::create_dir_all(&dir);
+    let dest = dir.join(format!("Foldex-{ver}.apk"));
+    fetch(APK_URL, &dest, 1 << 20, got, total, ctx)?;
+    Ok(dest)
+}
+
+#[cfg(not(target_os = "android"))]
+fn download_and_run(got: &AtomicU64, total: &AtomicU64, ctx: &eframe::egui::Context) -> Result<(), String> {
+    let dest = std::env::temp_dir().join(format!("Foldex-Installer-{}.exe", std::process::id()));
+    fetch(INSTALLER_URL, &dest, 1 << 20, got, total, ctx)?;
     #[cfg(windows)]
     {
         // still installieren und danach die neue Version starten

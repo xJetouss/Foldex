@@ -751,7 +751,7 @@ impl GitView {
                 }
             });
             // lange Nachrichten scrollen im Feld (senkrecht und für lange Zeilen waagerecht), statt das Layout zu sprengen
-            egui::Frame::none().stroke(egui::Stroke::new(1.0, th.line)).rounding(Rounding::same(6.0)).fill(th.field).show(ui, |ui| {
+            egui::Frame::none().stroke(egui::Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(6.0))).fill(th.field).show(ui, |ui| {
                 egui::ScrollArea::both().id_salt("commit_msg").max_height(84.0).auto_shrink([false, true]).show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut self.msg)
@@ -928,9 +928,9 @@ impl GitView {
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), egui::Sense::click());
                     let sel = self.commit_sel.as_deref() == Some(c.hash.as_str());
                     if sel {
-                        ui.painter().rect_filled(r, Rounding::same(6.0), th.sel);
+                        ui.painter().rect_filled(r, Rounding::same(crate::ui::rad(6.0)), th.sel);
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(r, Rounding::same(6.0), th.hover);
+                        ui.painter().rect_filled(r, Rounding::same(crate::ui::rad(6.0)), th.hover);
                     }
                     // Zeitstrahl
                     let x = r.left() + 12.0;
@@ -988,9 +988,9 @@ impl GitView {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
             let selected = self.sel.as_ref().is_some_and(|(p, s)| *p == c.path && *s == staged);
             if selected {
-                ui.painter().rect_filled(rect, Rounding::same(5.0), th.sel);
+                ui.painter().rect_filled(rect, Rounding::same(crate::ui::rad(5.0)), th.sel);
             } else if resp.hovered() {
-                ui.painter().rect_filled(rect, Rounding::same(5.0), th.hover);
+                ui.painter().rect_filled(rect, Rounding::same(crate::ui::rad(5.0)), th.hover);
             }
             let col = status_color(st, th);
             ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), egui::Align2::CENTER_CENTER, st.letter(), FontId::monospace(12.5), col);
@@ -1115,7 +1115,7 @@ fn card(ui: &mut egui::Ui, th: &Theme, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::none()
         .fill(th.panel)
         .stroke(egui::Stroke::new(1.0, th.line))
-        .rounding(Rounding::same(8.0))
+        .rounding(Rounding::same(crate::ui::rad(8.0)))
         .inner_margin(egui::Margin::symmetric(16.0, 12.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1124,7 +1124,7 @@ fn card(ui: &mut egui::Ui, th: &Theme, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
-    egui::Frame::none().fill(col.gamma_multiply(0.14)).rounding(Rounding::same(9.0)).inner_margin(egui::Margin::symmetric(8.0, 2.0)).show(ui, |ui| {
+    egui::Frame::none().fill(col.gamma_multiply(0.14)).rounding(Rounding::same(crate::ui::rad(9.0))).inner_margin(egui::Margin::symmetric(8.0, 2.0)).show(ui, |ui| {
         ui.label(egui::RichText::new(text).size(12.0).color(col));
     });
 }
@@ -1155,7 +1155,7 @@ fn banner(ui: &mut egui::Ui, th: &Theme, err: bool, text: &str) {
     egui::Frame::none()
         .fill(th.field)
         .stroke(egui::Stroke::new(1.0, if err { th.danger } else { th.line }))
-        .rounding(Rounding::same(6.0))
+        .rounding(Rounding::same(crate::ui::rad(6.0)))
         .inner_margin(egui::Margin::symmetric(10.0, 6.0))
         .outer_margin(egui::Margin::symmetric(8.0, 4.0))
         .show(ui, |ui| {
@@ -1170,7 +1170,7 @@ fn diff_view(ui: &mut egui::Ui, th: &Theme, lines: &[String]) {
     let row_h = ui.fonts(|f| f.row_height(&font)) + 2.0;
     let add = status_color(St::Added, th);
     let del = status_color(St::Deleted, th);
-    egui::Frame::none().fill(th.ed_bg).rounding(Rounding::same(6.0)).stroke(egui::Stroke::new(1.0, th.line)).show(ui, |ui| {
+    egui::Frame::none().fill(th.ed_bg).rounding(Rounding::same(crate::ui::rad(6.0))).stroke(egui::Stroke::new(1.0, th.line)).show(ui, |ui| {
         egui::ScrollArea::both().id_salt("git_diff").auto_shrink([false, false]).show_rows(ui, row_h, lines.len(), |ui, range| {
             for l in &lines[range] {
                 let (col, bg) = if l.starts_with("+++") || l.starts_with("---") || l.starts_with("diff ") || l.starts_with("index ") {

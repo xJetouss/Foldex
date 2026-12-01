@@ -299,14 +299,14 @@ pub fn text_layer(ui: &mut egui::Ui, th: &Theme, id: egui::Id, r: Rect, words: &
             band = match band {
                 Some((l, rr)) if l == w.line => Some((l, rr.union(s))),
                 Some((_, rr)) => {
-                    p.rect_filled(rr.expand(1.5), 2.0, fill);
+                    p.rect_filled(rr.expand(1.5), crate::ui::rad(2.0), fill);
                     Some((w.line, s))
                 }
                 None => Some((w.line, s)),
             };
         }
         if let Some((_, rr)) = band {
-            p.rect_filled(rr.expand(1.5), 2.0, fill);
+            p.rect_filled(rr.expand(1.5), crate::ui::rad(2.0), fill);
         }
     } else if let Some(i) = on_word {
         // Hinweis: hier ist erkannter Text

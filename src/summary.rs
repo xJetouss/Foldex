@@ -159,7 +159,7 @@ impl Summary {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 // KI-Text oben
-                egui::Frame::none().fill(th.field).rounding(8.0).inner_margin(egui::Margin::same(12.0)).show(ui, |ui| {
+                egui::Frame::none().fill(th.field).rounding(crate::ui::rad(8.0)).inner_margin(egui::Margin::same(12.0)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         crate::ui::draw(ui.painter(), egui::Rect::from_min_size(ui.cursor().min, vec2(16.0, 16.0)), crate::ui::Ic::Spark, th.accent);
@@ -225,14 +225,14 @@ fn text_ui(ui: &mut egui::Ui, th: &Theme, t: &TextStats) {
         }
     });
     section(ui, "Anfang");
-    egui::Frame::none().fill(th.field).rounding(6.0).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.add(egui::Label::new(egui::RichText::new(&t.head).monospace().size(12.0)).wrap());
     });
 }
 
 fn stat(ui: &mut egui::Ui, th: &Theme, k: &str, v: &str) {
-    egui::Frame::none().fill(th.field).rounding(8.0).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.field).rounding(crate::ui::rad(8.0)).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
         ui.vertical(|ui| {
             ui.label(egui::RichText::new(v).size(17.0).strong());
             ui.label(egui::RichText::new(k).size(11.5).color(th.sub));
@@ -259,7 +259,7 @@ fn folder_ui(ui: &mut egui::Ui, th: &Theme, f: &FolderStats, base: &Path, open_p
             ui.add_sized(vec2(90.0, 18.0), egui::Label::new(egui::RichText::new(*k).size(12.5)));
             let w = (ui.available_width() - 150.0).max(40.0);
             let (r, _) = ui.allocate_exact_size(vec2(w, 10.0), egui::Sense::hover());
-            ui.painter().rect_filled(r, 5.0, th.field);
+            ui.painter().rect_filled(r, crate::ui::rad(5.0), th.field);
             ui.painter().rect_filled(egui::Rect::from_min_size(r.min, vec2((w * *b as f32 / max as f32).max(3.0), 10.0)), 5.0, colors[i % colors.len()]);
             ui.label(egui::RichText::new(format!("{n} · {}", human(*b))).size(12.0).color(th.sub));
         });
@@ -284,7 +284,7 @@ fn folder_ui(ui: &mut egui::Ui, th: &Theme, f: &FolderStats, base: &Path, open_p
     }
     section(ui, if f.dupes.is_empty() { "Keine Duplikate gefunden" } else { "Doppelte Dateien (gleicher Inhalt)" });
     for (size, v) in f.dupes.iter().take(12) {
-        egui::Frame::none().fill(th.field).rounding(6.0).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
+        egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new(format!("{}× je {}", v.len(), human(*size))).size(11.5).color(th.sub));
             for p in v {

@@ -362,7 +362,7 @@ fn load(p: &Path) -> Data {
             Err(e) => thumbnail(p).map(|i| Data::Image(i, vec![])).unwrap_or(Data::Error(e)),
         },
         Class::Audio | Class::Video => media(p),
-        Class::Document if ext == "pdf" && cfg!(windows) => Data::Pdf,
+        Class::Document if ext == "pdf" && (cfg!(windows) || cfg!(target_os = "android")) => Data::Pdf,
         Class::Archive if ext == "zip" => match std::fs::File::open(p).map_err(|e| e.to_string()).and_then(|f| zip::ZipArchive::new(f).map_err(|e| e.to_string())) {
             Ok(mut z) => Data::Archive(
                 (0..z.len().min(2000)).filter_map(|i| z.by_index(i).ok().map(|f| (f.name().to_string(), f.size(), f.is_dir()))).collect(),
@@ -493,7 +493,7 @@ impl Preview {
         let g = ui.fonts(|f| f.layout_no_wrap(msg, FontId::proportional(12.5), th.text));
         let r = Rect::from_min_size(rect.right_bottom() - g.size() - vec2(34.0, 30.0), g.size() + vec2(20.0, 10.0));
         let p = ui.painter();
-        p.rect(r, 6.0, th.bg, Stroke::new(1.0, th.line));
+        p.rect(r, crate::ui::rad(6.0), th.bg, Stroke::new(1.0, th.line));
         p.galley(r.min + vec2(10.0, 5.0), g, th.text);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -1126,7 +1126,7 @@ impl Preview {
                 let s = t.size_vec2().max(vec2(1.0, 1.0));
                 let h = (w * s.y / s.x).min((avail.y - 70.0).max(40.0));
                 let (r, resp) = ui.allocate_exact_size(vec2(w, h), egui::Sense::click());
-                ui.painter().rect_filled(r, 6.0, Color32::BLACK);
+                ui.painter().rect_filled(r, crate::ui::rad(6.0), Color32::BLACK);
                 let k = (r.width() / s.x).min(r.height() / s.y);
                 ui.painter().image(t.id(), Rect::from_center_size(r.center(), s * k), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_gray(90));
                 ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Läuft im Bild-in-Bild-Fenster", FontId::proportional(13.0), Color32::from_gray(225));
@@ -1185,7 +1185,7 @@ impl Preview {
             let h = (w / pl.aspect()).min(room);
             let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
             if pl.fullscreen {
-                ui.painter().rect_filled(r, 6.0, Color32::BLACK);
+                ui.painter().rect_filled(r, crate::ui::rad(6.0), Color32::BLACK);
                 ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Wiedergabe im Vollbild – Esc beendet", FontId::proportional(13.0), Color32::from_gray(200));
             } else {
                 pl.video(ui, r);
@@ -1206,13 +1206,13 @@ impl Preview {
             match &self.wave {
                 Some(wv) => pl.waveform(ui, th, r, wv),
                 None => {
-                    ui.painter().rect_filled(r, 8.0, th.field);
+                    ui.painter().rect_filled(r, crate::ui::rad(8.0), th.field);
                 }
             }
         }
         ui.add_space(8.0);
         let (cr, _) = ui.allocate_exact_size(vec2(w, BAR), egui::Sense::hover());
-        ui.painter().rect_filled(cr, 8.0, th.field);
+        ui.painter().rect_filled(cr, crate::ui::rad(8.0), th.field);
         pl.controls(ui, th, cr.shrink2(vec2(6.0, 2.0)), false);
         let area = Rect::from_min_max(top, pos2(top.x + w, cr.bottom()));
         self.hot = ui.rect_contains_pointer(area);
@@ -1259,7 +1259,7 @@ fn fit(ui: &mut egui::Ui, t: &TextureHandle, w: f32, max_h: f32) {
 fn entry_row(ui: &mut egui::Ui, th: &Theme, icons: &mut Icons, name: &str, tip: &str, dir: bool, right: Option<String>, path: impl FnOnce() -> PathBuf) {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), egui::Sense::hover());
     if resp.hovered() {
-        ui.painter().rect_filled(r, 4.0, th.hover);
+        ui.painter().rect_filled(r, crate::ui::rad(4.0), th.hover);
     }
     let ir = Rect::from_min_size(pos2(r.left() + 4.0, r.center().y - 8.0), vec2(16.0, 16.0));
     icons.paint(ui.painter(), ir, if dir { IconKind::Dir } else { IconKind::File }, name, ext_buf(name).as_str(), false, path);
@@ -1365,7 +1365,7 @@ fn markdown(ui: &mut egui::Ui, th: &Theme, text: &str) {
     for (i, part) in text.split("```").enumerate() {
         if i % 2 == 1 {
             let code = part.split_once('\n').map_or(part, |(_, rest)| rest);
-            egui::Frame::none().fill(th.ed_bg).rounding(Rounding::same(6.0)).inner_margin(Margin::same(8.0)).show(ui, |ui| {
+            egui::Frame::none().fill(th.ed_bg).rounding(Rounding::same(crate::ui::rad(6.0))).inner_margin(Margin::same(8.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add(egui::Label::new(egui::RichText::new(code.trim_end()).monospace().size(12.0)).wrap());
             });

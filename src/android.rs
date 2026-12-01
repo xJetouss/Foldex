@@ -460,3 +460,69 @@ pub fn density() -> Option<f32> {
         .filter(|d| *d > 0.5)
     })
 }
+
+/// PDF öffnen: (Dateideskriptor, PdfRenderer) – beide nach Gebrauch schließen
+fn pdf_open<'a>(env: &mut jni::JNIEnv<'a>, path: &std::path::Path) -> jni::errors::Result<(JObject<'a>, JObject<'a>)> {
+    let jp = env.new_string(path.to_string_lossy())?;
+    let file = env.new_object("java/io/File", "(Ljava/lang/String;)V", &[JValue::Object(&jp)])?;
+    // MODE_READ_ONLY
+    let pfd = env
+        .call_static_method("android/os/ParcelFileDescriptor", "open", "(Ljava/io/File;I)Landroid/os/ParcelFileDescriptor;", &[JValue::Object(&file), JValue::Int(0x1000_0000)])?
+        .l()?;
+    let rend = env.new_object("android/graphics/pdf/PdfRenderer", "(Landroid/os/ParcelFileDescriptor;)V", &[JValue::Object(&pfd)])?;
+    Ok((pfd, rend))
+}
+
+fn pdf_close(env: &mut jni::JNIEnv, pfd: &JObject, rend: &JObject) -> jni::errors::Result<()> {
+    env.call_method(rend, "close", "()V", &[])?;
+    env.call_method(pfd, "close", "()V", &[])?;
+    Ok(())
+}
+
+/// Seitengrößen eines PDFs in Punkten (eingebauter PdfRenderer von Android)
+pub fn pdf_sizes(path: &std::path::Path) -> Result<Vec<[f32; 2]>, String> {
+    with_env(|env, _| {
+        let (pfd, rend) = pdf_open(env, path)?;
+        let n = env.call_method(&rend, "getPageCount", "()I", &[])?.i()?;
+        let mut v = Vec::with_capacity(n.max(0) as usize);
+        for i in 0..n {
+            let page = env.call_method(&rend, "openPage", "(I)Landroid/graphics/pdf/PdfRenderer$Page;", &[JValue::Int(i)])?.l()?;
+            let w = env.call_method(&page, "getWidth", "()I", &[])?.i()?;
+            let h = env.call_method(&page, "getHeight", "()I", &[])?.i()?;
+            env.call_method(&page, "close", "()V", &[])?;
+            env.delete_local_ref(page)?;
+            v.push([w.max(1) as f32, h.max(1) as f32]);
+        }
+        pdf_close(env, &pfd, &rend)?;
+        Ok(v)
+    })
+}
+
+/// eine PDF-Seite (ab 0) in der Breite `w` Pixel rendern, weißer Hintergrund: (Breite, Höhe, RGBA)
+pub fn pdf_render(path: &std::path::Path, page: u32, w: u32) -> Result<(usize, usize, Vec<u8>), String> {
+    with_env(|env, _| {
+        let (pfd, rend) = pdf_open(env, path)?;
+        let pg = env.call_method(&rend, "openPage", "(I)Landroid/graphics/pdf/PdfRenderer$Page;", &[JValue::Int(page as i32)])?.l()?;
+        let pw = env.call_method(&pg, "getWidth", "()I", &[])?.i()?.max(1);
+        let ph = env.call_method(&pg, "getHeight", "()I", &[])?.i()?.max(1);
+        let w = (w.max(1) as i32).min(4000);
+        let h = ((w as f32) * ph as f32 / pw as f32).round().clamp(1.0, 8000.0) as i32;
+        let cfg = env.get_static_field("android/graphics/Bitmap$Config", "ARGB_8888", "Landroid/graphics/Bitmap$Config;")?.l()?;
+        let bmp = env
+            .call_static_method("android/graphics/Bitmap", "createBitmap", "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;", &[JValue::Int(w), JValue::Int(h), JValue::Object(&cfg)])?
+            .l()?;
+        // PDF-Seiten sind durchsichtig – weiß hinterlegen
+        env.call_method(&bmp, "eraseColor", "(I)V", &[JValue::Int(-1)])?;
+        let null = JObject::null();
+        // RENDER_MODE_FOR_DISPLAY
+        env.call_method(&pg, "render", "(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/Matrix;I)V", &[JValue::Object(&bmp), JValue::Object(&null), JValue::Object(&null), JValue::Int(1)])?;
+        env.call_method(&pg, "close", "()V", &[])?;
+        pdf_close(env, &pfd, &rend)?;
+        // ARGB_8888 liegt im Speicher als RGBA
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        let bb = unsafe { env.new_direct_byte_buffer(buf.as_mut_ptr(), buf.len()) }?;
+        env.call_method(&bmp, "copyPixelsToBuffer", "(Ljava/nio/Buffer;)V", &[JValue::Object(&bb)])?;
+        env.call_method(&bmp, "recycle", "()V", &[])?;
+        Ok((w as usize, h as usize, buf))
+    })
+}

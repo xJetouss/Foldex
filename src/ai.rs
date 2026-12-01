@@ -104,6 +104,10 @@ pub const PRESETS: &[(&str, Kind, &str, &str)] = &[
 /// Startausstattung: Claude über die Anthropic-API und LM Studio lokal.
 /// (IDs „anthropic“/„lmstudio“ entsprechen den Schlüsseldateien älterer Versionen.)
 pub fn default_profiles() -> Vec<ModelProfile> {
+    // Handy: keine vorbelegten Modelle – man legt nur eigene an (Claude-Schlüssel, eigener Server …)
+    if cfg!(target_os = "android") {
+        return Vec::new();
+    }
     vec![
         ModelProfile { id: "anthropic".into(), name: "Claude".into(), kind: Kind::Anthropic, url: PRESETS[0].2.into(), model: "claude-opus-5-5".into() },
         ModelProfile { id: "lmstudio".into(), name: "LM Studio".into(), kind: Kind::OpenAi, url: PRESETS[1].2.into(), model: String::new() },

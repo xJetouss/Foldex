@@ -60,6 +60,11 @@ pub enum Ic {
     Spark,
 }
 
+/// Eckenradius nach der Einstellung „Ecken“ (eckig · normal · rund).
+pub fn rad(v: f32) -> f32 {
+    v * crate::CORNERS.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
+}
+
 pub fn draw(p: &Painter, r: Rect, ic: Ic, col: Color32) {
     let s = r.width().min(r.height());
     let o = r.center() - vec2(s * 0.5, s * 0.5);
@@ -483,10 +488,10 @@ pub fn tool_btn_at(ui: &mut Ui, th: &Theme, rect: Rect, id: egui::Id, ic: Ic, ti
 
 fn paint_tool(ui: &Ui, th: &Theme, rect: Rect, resp: &Response, ic: Ic, enabled: bool, active: bool) {
     if active {
-        ui.painter().rect_filled(rect, Rounding::same(6.0), th.sel);
+        ui.painter().rect_filled(rect, Rounding::same(crate::ui::rad(6.0)), th.sel);
     } else if enabled && resp.hovered() {
         let c = if resp.is_pointer_button_down_on() { th.press } else { th.hover };
-        ui.painter().rect_filled(rect, Rounding::same(6.0), c);
+        ui.painter().rect_filled(rect, Rounding::same(crate::ui::rad(6.0)), c);
     }
     let col = if enabled { th.text } else { th.sub.gamma_multiply(0.5) };
     draw(ui.painter(), Rect::from_center_size(rect.center(), vec2(18.0, 18.0)), ic, col);
@@ -510,7 +515,7 @@ pub fn cmd_btn(ui: &mut Ui, th: &Theme, ic: Option<Ic>, label: &str, enabled: bo
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), if enabled { Sense::click() } else { Sense::hover() });
     if enabled && resp.hovered() {
         let c = if resp.is_pointer_button_down_on() { th.press } else { th.hover };
-        ui.painter().rect_filled(rect, Rounding::same(6.0), c);
+        ui.painter().rect_filled(rect, Rounding::same(crate::ui::rad(6.0)), c);
     }
     let col = if enabled { th.text } else { th.sub.gamma_multiply(0.5) };
     let mut x = rect.min.x + 10.0;
@@ -551,7 +556,7 @@ pub fn menu_entry(ui: &mut Ui, ic: Option<Ic>, label: &str, shortcut: &str, enab
     let w = ui.available_width().max(if phone { 220.0 } else { 250.0 });
     let (rect, resp) = ui.allocate_exact_size(vec2(w, if phone { 44.0 } else { 30.0 }), if enabled { Sense::click() } else { Sense::hover() });
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect.shrink2(vec2(2.0, 1.0)), Rounding::same(5.0), th.hover);
+        ui.painter().rect_filled(rect.shrink2(vec2(2.0, 1.0)), Rounding::same(crate::ui::rad(5.0)), th.hover);
     }
     let col = if enabled { th.text } else { th.sub.gamma_multiply(0.6) };
     let ir = Rect::from_center_size(pos2(rect.min.x + 18.0, rect.center().y), vec2(16.0, 16.0));
@@ -578,7 +583,7 @@ pub fn menu_entry(ui: &mut Ui, ic: Option<Ic>, label: &str, shortcut: &str, enab
 pub fn select_field<T: Clone + PartialEq>(ui: &mut Ui, th: &Theme, id: impl std::hash::Hash, width: f32, current: &str, items: &[(T, String, String)], selected: Option<&T>) -> Option<T> {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
     let hot = resp.hovered();
-    ui.painter().rect(rect, Rounding::same(6.0), if hot { th.hover } else { th.field }, Stroke::new(1.0, th.line));
+    ui.painter().rect(rect, Rounding::same(crate::ui::rad(6.0)), if hot { th.hover } else { th.field }, Stroke::new(1.0, th.line));
     paint_text(ui, rect.min.x + 10.0, rect.center().y, current, 13.5, th.text, rect.width() - 36.0, false);
     draw(ui.painter(), Rect::from_center_size(pos2(rect.max.x - 15.0, rect.center().y), vec2(12.0, 12.0)), Ic::ChevD, th.sub);
     let pid = ui.id().with(("select_field", id));

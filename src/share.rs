@@ -1395,7 +1395,7 @@ impl ShareWin {
     pub fn ui(&mut self, ctx: &egui::Context, th: &Theme) -> bool {
         self.poll(ctx);
         let mut open = true;
-        let frame = egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(12.0)).stroke(Stroke::new(1.0, th.line)).inner_margin(Margin::same(if ctx.screen_rect().width() < 560.0 { 12.0 } else { 18.0 }));
+        let frame = egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(crate::ui::rad(12.0))).stroke(Stroke::new(1.0, th.line)).inner_margin(Margin::same(if ctx.screen_rect().width() < 560.0 { 12.0 } else { 18.0 }));
         let max_h = (ctx.screen_rect().height() - 60.0).clamp(320.0, 760.0);
         let phone = ctx.screen_rect().width() < 560.0;
         let sw = ctx.screen_rect().width() - if phone { 24.0 } else { 52.0 };
@@ -1426,7 +1426,7 @@ impl ShareWin {
                         // Teilen-Menü des Systems (Windows-Teilen bzw. Android-Auswahl)
                         if NATIVE_SHARE && !self.files.is_empty() {
                             let os = if cfg!(target_os = "android") { "Android" } else { "Windows" };
-                            let b = ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Nativ teilen")).size(13.0)).min_size(vec2(0.0, if cfg!(target_os = "android") { 40.0 } else { 30.0 })).rounding(8.0));
+                            let b = ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Nativ teilen")).size(13.0)).min_size(vec2(0.0, if cfg!(target_os = "android") { 40.0 } else { 30.0 })).rounding(crate::ui::rad(8.0)));
                             if b.on_hover_text(format!("Teilen-Menü von {os} öffnen")).clicked() {
                                 if let Err(e) = native_share(self.hwnd, &self.files, None) {
                                     self.result = Some(Err(format!("Teilen-Menü von {os}: {e}")));
@@ -1455,7 +1455,7 @@ impl ShareWin {
     }
 
     fn popup_frame(ctx: &egui::Context, th: &Theme, accent: Color32) -> egui::Frame {
-        egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(12.0)).stroke(Stroke::new(1.0, accent)).inner_margin(Margin::same(20.0))
+        egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(crate::ui::rad(12.0))).stroke(Stroke::new(1.0, accent)).inner_margin(Margin::same(20.0))
     }
 
     /// Fortschritt mittig im Fenster: Titel, Dateiname, Balken mit Prozent, Abbrechen.
@@ -1475,9 +1475,9 @@ impl ShareWin {
                 ui.add(egui::Label::new(egui::RichText::new(&j.file).size(12.0).color(th.sub)).truncate());
                 ui.add_space(10.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
-                ui.painter().rect_filled(r, 4.0, th.field);
+                ui.painter().rect_filled(r, crate::ui::rad(4.0), th.field);
                 let fill = Rect::from_min_size(r.min, vec2((r.width() * frac).max(8.0), r.height()));
-                ui.painter().rect_filled(fill, 4.0, th.accent);
+                ui.painter().rect_filled(fill, crate::ui::rad(4.0), th.accent);
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let pct = if frac >= 1.0 { "Server antwortet …".to_string() } else { format!("{} %", (frac * 100.0) as u32) };
@@ -1519,7 +1519,7 @@ impl ShareWin {
                         ui.add(egui::Label::new(egui::RichText::new(&o.text).size(12.5).color(th.sub)).wrap());
                         if let Some(l) = &o.link {
                             ui.add_space(10.0);
-                            egui::Frame::none().fill(th.field).rounding(Rounding::same(8.0)).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
+                            egui::Frame::none().fill(th.field).rounding(Rounding::same(crate::ui::rad(8.0))).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.add(egui::Label::new(egui::RichText::new(l).size(13.0).monospace().color(ok_col)).wrap().selectable(true));
                             });
@@ -1602,7 +1602,7 @@ impl ShareWin {
                 let card = |ui: &mut egui::Ui, title: &str, text: &str, button: &str, enabled: bool| -> bool {
                     let (title, button) = (crate::i18n::tr(title), crate::i18n::tr(button));
                     let mut clicked = false;
-                    egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(8.0)).inner_margin(Margin::symmetric(12.0, 10.0)).show(ui, |ui| {
+                    egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(8.0))).inner_margin(Margin::symmetric(12.0, 10.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
@@ -1756,7 +1756,7 @@ impl ShareWin {
                 if searching {
                     let frac = if total > 0 { done as f32 / total as f32 } else { 0.0 };
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
-                    ui.painter().rect_filled(r, 2.0, th.field);
+                    ui.painter().rect_filled(r, crate::ui::rad(2.0), th.field);
                     ui.painter().rect_filled(Rect::from_min_size(r.min, vec2((r.width() * frac).max(6.0), r.height())), 2.0, green);
                     ui.add_space(4.0);
                     let txt = if nets.is_empty() { "Suche Geräte …".to_string() } else { format!("Suche Geräte in {nets} …  {done} von {total}") };
@@ -1769,7 +1769,7 @@ impl ShareWin {
                     for d in &devices {
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::click());
                         let hov = resp.hovered();
-                        ui.painter().rect(r, 10.0, if hov { th.hover } else { th.field }, Stroke::new(1.0, if hov { green.gamma_multiply(0.7) } else { th.line }));
+                        ui.painter().rect(r, crate::ui::rad(10.0), if hov { th.hover } else { th.field }, Stroke::new(1.0, if hov { green.gamma_multiply(0.7) } else { th.line }));
                         let ic = Rect::from_center_size(pos2(r.left() + 30.0, r.center().y), vec2(36.0, 36.0));
                         ui.painter().circle_filled(ic.center(), 18.0, green.gamma_multiply(0.16));
                         device_icon(ui.painter(), ic.shrink(9.0), &d.kind, green);
@@ -1779,7 +1779,7 @@ impl ShareWin {
                         ui::paint_text(ui, tx, r.center().y + 10.0, &d.detail(), 11.5, th.sub, tw, false);
                         // „Senden“ rechts – deutlich beim Darüberfahren
                         let b = Rect::from_center_size(pos2(r.right() - 52.0, r.center().y), vec2(78.0, 28.0));
-                        ui.painter().rect_filled(b, 14.0, if hov { green } else { th.panel });
+                        ui.painter().rect_filled(b, crate::ui::rad(14.0), if hov { green } else { th.panel });
                         ui.painter().text(b.center(), egui::Align2::CENTER_CENTER, "Senden", FontId::proportional(12.5), if hov { Color32::WHITE } else { th.sub });
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             pick = Some(d.clone());
@@ -1789,7 +1789,7 @@ impl ShareWin {
                 });
                 if devices.is_empty() {
                     {
-                        egui::Frame::none().fill(th.field).rounding(Rounding::same(10.0)).inner_margin(Margin::same(14.0)).show(ui, |ui| {
+                        egui::Frame::none().fill(th.field).rounding(Rounding::same(crate::ui::rad(10.0))).inner_margin(Margin::same(14.0)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(egui::RichText::new(if searching { "Noch kein Gerät gefunden" } else { "Kein Gerät gefunden" }).size(14.0).strong());
                             ui.add_space(4.0);
@@ -1847,7 +1847,7 @@ impl ShareWin {
         // Kopf: Vorschau, Name(n), Größe
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-            ui.painter().rect_filled(r, 10.0, th.field);
+            ui.painter().rect_filled(r, crate::ui::rad(10.0), th.field);
             match &self.thumb {
                 Some(t) => {
                     let s = t.size_vec2();
@@ -2079,7 +2079,7 @@ fn device_icon(p: &egui::Painter, r: Rect, kind: &str, col: Color32) {
     match kind {
         "mobile" => {
             let b = Rect::from_center_size(r.center(), vec2(r.width() * 0.62, r.height()));
-            p.rect_stroke(b, 3.0, st);
+            p.rect_stroke(b, crate::ui::rad(3.0), st);
             p.line_segment([pos2(b.center().x - 2.5, b.bottom() - 3.0), pos2(b.center().x + 2.5, b.bottom() - 3.0)], st);
         }
         "web" => {
@@ -2109,14 +2109,14 @@ fn tile(ui: &mut egui::Ui, th: &Theme, w: f32, name: &str, hint: &str, icon: Opt
     let (name, hint) = (crate::i18n::tr(name), crate::i18n::tr(hint));
     let (r, resp) = ui.allocate_exact_size(vec2(w, 54.0), Sense::click());
     let hot = resp.hovered();
-    ui.painter().rect(r, 10.0, if hot { th.hover } else { th.field }, Stroke::new(1.0, if hot { color.gamma_multiply(0.8) } else { th.line }));
+    ui.painter().rect(r, crate::ui::rad(10.0), if hot { th.hover } else { th.field }, Stroke::new(1.0, if hot { color.gamma_multiply(0.8) } else { th.line }));
     let ir = Rect::from_center_size(pos2(r.left() + 27.0, r.center().y), vec2(30.0, 30.0));
     match icon {
         Some(t) => {
             ui.painter().image(t.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
         None => {
-            ui.painter().rect_filled(ir, 8.0, color);
+            ui.painter().rect_filled(ir, crate::ui::rad(8.0), color);
             let letter: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
             ui.painter().text(ir.center(), egui::Align2::CENTER_CENTER, letter, FontId::proportional(16.0), Color32::WHITE);
         }

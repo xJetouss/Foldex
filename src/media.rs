@@ -429,7 +429,7 @@ impl Player {
         let g = ui.fonts(|f| f.layout(c.2.clone(), FontId::proportional(size), Color32::WHITE, r.width() * 0.86));
         let bottom = r.bottom() - if self.fullscreen { 90.0 } else { r.height() * 0.08 + 10.0 };
         let box_ = Rect::from_center_size(pos2(r.center().x, bottom - g.size().y / 2.0), g.size() + vec2(18.0, 8.0));
-        ui.painter().rect_filled(box_, 5.0, Color32::from_black_alpha(170));
+        ui.painter().rect_filled(box_, crate::ui::rad(5.0), Color32::from_black_alpha(170));
         ui.painter().galley(box_.min + vec2(9.0, 4.0), g, Color32::WHITE);
     }
 
@@ -923,7 +923,7 @@ impl Player {
         if self.hold.as_ref().is_some_and(|h| h.active) {
             let pill = Rect::from_center_size(pos2(r.center().x, r.top() + 24.0), vec2(66.0, 26.0));
             let p = ui.painter();
-            p.rect_filled(pill, 13.0, Color32::from_black_alpha(170));
+            p.rect_filled(pill, crate::ui::rad(13.0), Color32::from_black_alpha(170));
             p.text(pos2(pill.left() + 14.0, pill.center().y), egui::Align2::LEFT_CENTER, "2×", FontId::proportional(13.0), Color32::WHITE);
             // Vorspul-Symbol als Form (die Schrift hat kein ▸)
             for k in 0..2 {
@@ -993,7 +993,7 @@ impl Player {
             let pb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
             let resp = ui.interact(pb, ui.id().with("pl_pip"), Sense::click());
             if resp.hovered() || self.pip {
-                p.rect_filled(pb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
+                p.rect_filled(pb, crate::ui::rad(6.0), if dark { Color32::from_white_alpha(40) } else { th.hover });
             }
             pip_icon(&p, Rect::from_center_size(pb.center(), vec2(16.0, 13.0)), fg, self.pip);
             if resp.on_hover_text(if self.pip { "Zurück in die Vorschau" } else { "Bild-in-Bild" }).clicked() {
@@ -1005,7 +1005,7 @@ impl Player {
             let fb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
             let resp = ui.interact(fb, ui.id().with("pl_fs"), Sense::click());
             if resp.hovered() {
-                p.rect_filled(fb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
+                p.rect_filled(fb, crate::ui::rad(6.0), if dark { Color32::from_white_alpha(40) } else { th.hover });
             }
             fullscreen_icon(&p, Rect::from_center_size(fb.center(), vec2(14.0, 14.0)), fg, self.fullscreen);
             if resp.on_hover_text(if self.fullscreen { "Vollbild verlassen (Esc)" } else { "Vollbild (F, Doppelklick)" }).clicked() {
@@ -1018,15 +1018,15 @@ impl Player {
             let cb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
             let resp = ui.interact(cb, ui.id().with("pl_cc"), Sense::click());
             if resp.hovered() {
-                p.rect_filled(cb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
+                p.rect_filled(cb, crate::ui::rad(6.0), if dark { Color32::from_white_alpha(40) } else { th.hover });
             }
             let cr = Rect::from_center_size(cb.center(), vec2(20.0, 14.0));
             let col = if self.subs_on { fg } else { sub };
             if self.subs_on {
-                p.rect_filled(cr, 3.0, col);
+                p.rect_filled(cr, crate::ui::rad(3.0), col);
                 p.text(cr.center(), egui::Align2::CENTER_CENTER, "CC", FontId::proportional(9.5), if dark { Color32::BLACK } else { th.bg });
             } else {
-                p.rect_stroke(cr, 3.0, Stroke::new(1.3, col));
+                p.rect_stroke(cr, crate::ui::rad(3.0), Stroke::new(1.3, col));
                 p.text(cr.center(), egui::Align2::CENTER_CENTER, "CC", FontId::proportional(9.5), col);
             }
             if resp.on_hover_text(if self.subs_on { "Untertitel ausblenden (C)" } else { "Untertitel einblenden (C)" }).clicked() {
@@ -1038,7 +1038,7 @@ impl Player {
         let gb = Rect::from_center_size(pos2(right - 14.0, mid), vec2(28.0, 28.0));
         let resp = ui.interact(gb, ui.id().with("pl_gear"), Sense::click());
         if resp.hovered() || self.menu {
-            p.rect_filled(gb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
+            p.rect_filled(gb, crate::ui::rad(6.0), if dark { Color32::from_white_alpha(40) } else { th.hover });
         }
         gear_icon(&p, Rect::from_center_size(gb.center(), vec2(15.0, 15.0)), fg);
         if self.speed != 1.0 {
@@ -1064,7 +1064,7 @@ impl Player {
             }
             let shown = if self.muted { 0.0 } else { self.volume };
             let line = Rect::from_min_max(pos2(vr.left(), mid - 2.0), pos2(vr.right(), mid + 2.0));
-            p.rect_filled(line, 2.0, track);
+            p.rect_filled(line, crate::ui::rad(2.0), track);
             p.rect_filled(Rect::from_min_max(line.min, pos2(line.left() + line.width() * shown, line.bottom())), 2.0, th.accent);
             p.circle_filled(pos2(line.left() + line.width() * shown, mid), if resp.hovered() || resp.dragged() { 6.0 } else { 4.5 }, fg);
             resp.on_hover_text(format!("Lautstärke {} % (↑/↓)", (self.volume * 100.0).round()));
@@ -1072,7 +1072,7 @@ impl Player {
         let sb = Rect::from_center_size(pos2(vr.left() - if slider { 16.0 } else { 13.0 }, mid), vec2(26.0, 26.0));
         let resp = ui.interact(sb, ui.id().with("pl_mute"), Sense::click());
         if resp.hovered() {
-            p.rect_filled(sb, 6.0, if dark { Color32::from_white_alpha(40) } else { th.hover });
+            p.rect_filled(sb, crate::ui::rad(6.0), if dark { Color32::from_white_alpha(40) } else { th.hover });
             // ohne Regler: Mausrad über dem Symbol ändert die Lautstärke
             let scroll = ui.input(|i| i.raw_scroll_delta.y);
             if !slider && scroll != 0.0 {
@@ -1196,7 +1196,7 @@ impl Player {
             }
         }
         let p = ui.painter_at(r);
-        p.rect_filled(r, 8.0, th.field);
+        p.rect_filled(r, crate::ui::rad(8.0), th.field);
         let (mid, half) = (inner.center().y, inner.height() / 2.0);
         let d = wave.data.lock().unwrap_or_else(|e| e.into_inner());
         let total = if dur > 0.0 { (dur / WAVE_BLOCK).ceil() as usize } else { d.blocks.len() }.max(1);
@@ -1362,7 +1362,7 @@ fn speed_ui(ui: &mut egui::Ui, th: &Theme, speed: &mut f32, drag: &mut Option<f3
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (b, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
             if resp.hovered() || custom.is_some() {
-                ui.painter().rect_filled(b, 4.0, th.hover);
+                ui.painter().rect_filled(b, crate::ui::rad(4.0), th.hover);
             }
             pencil_icon(ui.painter(), b.shrink(5.0), if custom.is_some() { th.accent } else { th.sub });
             if resp.on_hover_text(crate::i18n::tr("Eigene Geschwindigkeit eingeben")).clicked() {
@@ -1394,7 +1394,7 @@ fn speed_ui(ui: &mut egui::Ui, th: &Theme, speed: &mut f32, drag: &mut Option<f3
     let p = ui.painter();
     let mid = track.center().y;
     let line = Rect::from_min_max(pos2(track.left(), mid - 2.0), pos2(track.right(), mid + 2.0));
-    p.rect_filled(line, 2.0, th.line);
+    p.rect_filled(line, crate::ui::rad(2.0), th.line);
     let kx = to_x(shown);
     p.rect_filled(Rect::from_min_max(line.min, pos2(kx, line.bottom())), 2.0, th.accent);
     for s in SPEEDS.iter().copied().chain([0.0]) {
@@ -1453,13 +1453,13 @@ fn pencil_icon(p: &egui::Painter, r: Rect, c: Color32) {
 }
 
 fn pip_icon(p: &egui::Painter, r: Rect, c: Color32, active: bool) {
-    p.rect_stroke(r, 2.0, Stroke::new(1.4, c));
+    p.rect_stroke(r, crate::ui::rad(2.0), Stroke::new(1.4, c));
     let small = Rect::from_min_max(pos2(r.center().x + 0.5, r.center().y + 0.5), r.max - vec2(2.5, 2.5));
     if active {
         // im Bild-in-Bild: kleines Fenster oben links (= zurück in die große Ansicht)
         p.rect_filled(Rect::from_min_max(r.min + vec2(2.5, 2.5), pos2(r.center().x - 0.5, r.center().y - 0.5)), 1.0, c);
     } else {
-        p.rect_filled(small, 1.0, c);
+        p.rect_filled(small, crate::ui::rad(1.0), c);
     }
 }
 

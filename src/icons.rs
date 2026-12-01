@@ -67,6 +67,53 @@ pub struct Icons {
     custom: HashMap<(crate::foldericons::Spec, u32), Option<egui::TextureHandle>>,
     /// Papierkorb-Symbol von Windows: [leer, voll] (None = noch nicht geladen, Some(None) = gibt es nicht)
     trash: [Option<Option<egui::TextureHandle>>; 2],
+    /// Bilder zeigen ihren Inhalt statt eines Symbols (Einstellung)
+    pub thumbs: bool,
+    /// Pfad → Vorschaubild (None = lädt noch bzw. ließ sich nicht laden)
+    thumb: HashMap<PathBuf, Option<egui::TextureHandle>>,
+    /// Warteschlange der Vorschaubilder: zuletzt angefragt = zuerst geladen (sichtbare Zeilen beim Scrollen)
+    thumb_q: Option<std::sync::Arc<(std::sync::Mutex<Vec<PathBuf>>, std::sync::Condvar)>>,
+    thumb_rx: Option<mpsc::Receiver<(PathBuf, Option<egui::ColorImage>)>>,
+}
+
+/// Dateiendungen, die als Vorschaubild gezeigt werden
+fn thumb_ext(ext: &str) -> bool {
+    matches!(ext, "png" | "jpg" | "jpeg" | "jfif" | "gif" | "bmp" | "webp" | "ico" | "tif" | "tiff" | "tga" | "qoi")
+}
+
+/// Vorschaubild laden: unter Windows aus dem Miniaturansichten-Cache des Systems (wie der Explorer – meist
+/// sofort da), sonst selbst dekodieren; höchstens 256 px, Seitenverhältnis bleibt
+fn thumb_load(p: &std::path::Path) -> Option<egui::ColorImage> {
+    #[cfg(windows)]
+    if let Some(i) = crate::preview::shell_image(p, 256) {
+        return Some(i);
+    }
+    // sehr große Dateien überspringen (würden lange dekodieren und viel Speicher brauchen)
+    if std::fs::metadata(p).map(|m| m.len() >= 64 << 20).unwrap_or(true) {
+        return None;
+    }
+    let i = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let t = i.thumbnail(256, 256).to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied([t.width() as usize, t.height() as usize], t.as_raw()))
+}
+
+/// ein Lade-Thread: nimmt immer die zuletzt angefragte Datei
+fn thumb_worker(q: std::sync::Arc<(std::sync::Mutex<Vec<PathBuf>>, std::sync::Condvar)>, tx: mpsc::Sender<(PathBuf, Option<egui::ColorImage>)>, ctx: egui::Context) {
+    loop {
+        let p = {
+            let (m, cv) = &*q;
+            let mut v = m.lock().unwrap();
+            while v.is_empty() {
+                v = cv.wait(v).unwrap();
+            }
+            v.pop().unwrap()
+        };
+        let img = thumb_load(&p);
+        if tx.send((p, img)).is_err() {
+            break;
+        }
+        ctx.request_repaint();
+    }
 }
 
 fn rgb(r: u8, g: u8, b: u8) -> Color32 {
@@ -176,6 +223,10 @@ impl Icons {
             mat: HashMap::new(),
             custom: HashMap::new(),
             trash: [None, None],
+            thumbs: false,
+            thumb: HashMap::new(),
+            thumb_q: None,
+            thumb_rx: None,
             dark: true,
             ppp: 1.0,
             budget: 48,
@@ -304,8 +355,65 @@ impl Icons {
         let _ = ctx;
     }
 
+    /// Vorschaubild eines Bildes zeichnen (eingepasst, mit feinem Rahmen); false = (noch) keins da
+    fn paint_thumb(&mut self, p: &Painter, r: Rect, path: PathBuf) -> bool {
+        if self.thumb_q.is_none() {
+            let q = std::sync::Arc::new((std::sync::Mutex::new(Vec::new()), std::sync::Condvar::new()));
+            let (rp_tx, rp_rx) = mpsc::channel();
+            self.thumb_rx = Some(rp_rx);
+            // drei Threads: mehrere Bilder gleichzeitig, ohne den Rechner auszulasten
+            for _ in 0..3 {
+                let (q, tx, ctx) = (q.clone(), rp_tx.clone(), p.ctx().clone());
+                std::thread::spawn(move || thumb_worker(q, tx, ctx));
+            }
+            self.thumb_q = Some(q);
+        }
+        match self.thumb.get(&path) {
+            Some(Some(t)) => {
+                let sz = t.size_vec2();
+                let k = (r.width() / sz.x).min(r.height() / sz.y);
+                let ir = Rect::from_center_size(r.center(), sz * k);
+                p.image(t.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                if r.width() >= 32.0 {
+                    p.rect_stroke(ir, 2.0, Stroke::new(1.0, Color32::from_black_alpha(40)));
+                }
+                true
+            }
+            Some(None) => false,
+            None => {
+                if self.thumb.len() > 800 {
+                    self.thumb.clear();
+                }
+                self.thumb.insert(path.clone(), None);
+                if let Some(q) = &self.thumb_q {
+                    let (m, cv) = &**q;
+                    if let Ok(mut v) = m.lock() {
+                        v.push(path);
+                        // nicht mehr Sichtbares nach langem Scrollen verwerfen (wird bei Bedarf neu angefragt)
+                        if v.len() > 200 {
+                            let n = v.len() - 200;
+                            let drop: Vec<PathBuf> = v.drain(..n).collect();
+                            for d in drop {
+                                self.thumb.remove(&d);
+                            }
+                        }
+                    }
+                    cv.notify_one();
+                }
+                false
+            }
+        }
+    }
+
     /// Fertige System-Icons aus dem Hintergrund-Thread übernehmen (einmal pro Frame aufrufen).
     pub fn poll(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.thumb_rx {
+            for _ in 0..24 {
+                let Ok((p, img)) = rx.try_recv() else { break };
+                let tex = img.map(|i| ctx.load_texture(format!("thumb-{}", p.display()), i, egui::TextureOptions::LINEAR));
+                self.thumb.insert(p, tex);
+            }
+        }
         self.ppp = ctx.pixels_per_point();
         self.budget = 48;
         let dark = ctx.style().visuals.dark_mode;
@@ -363,6 +471,13 @@ impl Icons {
             }
             memo.clone().unwrap_or_default()
         };
+        // Bilder: Inhalt als Vorschau (Einstellung „Bildvorschau statt Symbol“)
+        if self.thumbs && kind == IconKind::File && thumb_ext(ext) {
+            let pb = path();
+            if !pb.as_os_str().is_empty() && self.paint_thumb(p, r, pb) {
+                return;
+            }
+        }
         // eigenes Ordner-Icon geht vor
         if kind != IconKind::File && !crate::foldericons::is_empty() {
             if let Some(spec) = crate::foldericons::get(&path()) {

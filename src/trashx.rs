@@ -128,6 +128,21 @@ mod imp {
         os::purge_all(rows.iter().map(|r| r.item.clone())).map_err(|e| e.to_string())
     }
 
+    /// Papierkorb ganz leeren: unter Windows auf einmal über das System (schnell, alle Laufwerke, ohne
+    /// Rückfrage – die stellt Foldex selbst), sonst Eintrag für Eintrag
+    pub fn empty_all(rows: &[&Row]) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::Shell::{SHEmptyRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND};
+            let hr = unsafe { SHEmptyRecycleBinW(std::ptr::null_mut(), std::ptr::null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND) };
+            // S_OK; bei leerem Papierkorb meldet Windows teils einen Fehler – dann Eintrag für Eintrag
+            if hr >= 0 {
+                return Ok(());
+            }
+        }
+        purge(rows)
+    }
+
     /// Stellt die zuletzt gelöschten Einträge mit diesen Originalpfaden wieder her (für „Rückgängig“).
     pub fn restore_paths(paths: &[PathBuf]) -> Result<usize, String> {
         let all = os::list().map_err(|e| e.to_string())?;
@@ -171,6 +186,9 @@ mod imp {
         (0, vec![NO.into()])
     }
     pub fn purge(_: &[&Row]) -> Result<(), String> {
+        Err(NO.into())
+    }
+    pub fn empty_all(_: &[&Row]) -> Result<(), String> {
         Err(NO.into())
     }
     pub fn restore_paths(_: &[PathBuf]) -> Result<usize, String> {

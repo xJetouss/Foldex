@@ -85,6 +85,8 @@ header.top .wrap { display: flex; align-items: center; gap: 10px; height: 64px; 
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 18px; color: var(--text); letter-spacing: -.01em; margin-right: 18px; }
 .brand:hover { text-decoration: none; }
 .brand img { width: 28px; height: 28px; }
+.ver { font: 600 12px/1 Consolas, "Cascadia Code", ui-monospace, monospace; color: var(--sub); padding: 5px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); margin: 0 14px 0 -8px; }
+.ver:hover { color: var(--text); text-decoration: none; box-shadow: inset 0 0 0 1px var(--line-2); }
 nav.links { display: flex; gap: 4px; }
 nav.links a { color: var(--sub); font-size: 14px; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
 nav.links a:hover, nav.links a.on { color: var(--text); background: var(--card-2); text-decoration: none; }
@@ -446,6 +448,7 @@ footer a:hover { color: var(--text); }
 <header class="top">
   <div class="wrap">
     <a class="brand" href="#top"><img src="img/logo.png" alt="">Foldex</a>
+    <a class="ver" href="https://github.com/xJetouss/Foldex/releases/latest" title="Release notes">v0.9.13</a>
     <nav class="links" id="nav">
       <a href="#search"><span lang="en">Search</span><span lang="de">Suche</span></a>
       <a href="#features"><span lang="en">Features</span><span lang="de">Funktionen</span></a>

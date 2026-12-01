@@ -71,7 +71,7 @@ fn fit_color(f: Fit, th: &Theme) -> Color32 {
 }
 
 fn card(ui: &mut egui::Ui, th: &Theme, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(8.0).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(8.0)).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
     });
@@ -470,7 +470,7 @@ fn hf_ui(ui: &mut egui::Ui, th: &Theme, hf: &mut Hf, kind: HfKind, only_fit_flag
         }
         shown += 1;
         let is_open = hf.open.as_deref() == Some(r.id.as_str());
-        let resp = egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(8.0).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
+        let resp = egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(8.0)).inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut sub = format!("{} Downloads · {} Likes", short(r.downloads), short(r.likes));
             if let (Some(p), Some(mb)) = (&pick, mb) {

@@ -69,6 +69,8 @@ pub struct Settings {
     pub show_preview: bool,
     /// Terminal: eigene Vorschläge (Befehle, Pfade, Dateinamen) beim Tippen
     pub term_complete: bool,
+    /// Bilder zeigen in der Dateiliste ihren Inhalt statt eines Symbols
+    pub img_thumbs: bool,
     /// Fenster, Tabs, Kacheln und Vorschau beim Start wiederherstellen
     pub restore_session: bool,
     /// ausgeschaltete Plugins (IDs)
@@ -133,6 +135,7 @@ impl Default for Settings {
             quickbar: crate::quickbar::defaults(),
             show_preview: false,
             term_complete: true,
+            img_thumbs: true,
             restore_session: true,
             plugins_off: BTreeSet::new(),
             ui_zoom: 100,
@@ -202,6 +205,7 @@ impl Settings {
                     "quickbar" => s.quickbar = crate::quickbar::decode(v),
                     "show_preview" => s.show_preview = b,
                     "term_complete" => s.term_complete = b,
+                    "img_thumbs" => s.img_thumbs = b,
                     "restore_session" => s.restore_session = b,
                     "plugins_off" => s.plugins_off = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_string).collect(),
                     "ui_zoom" => s.ui_zoom = v.trim().parse::<u16>().unwrap_or(100).clamp(80, 150),
@@ -238,6 +242,16 @@ impl Settings {
                     "theme_dark" if !v.trim().is_empty() => s.theme_dark = v.trim().to_string(),
                     _ => {}
                 }
+            }
+        }
+        // Handy: die früher vorbelegten Profile (Claude, LM Studio) entfernen, solange sie unverändert und ohne Schlüssel sind
+        if cfg!(target_os = "android") {
+            // kein Vorschau-Bereich auf dem Handy (Dateien öffnen ganzseitig)
+            s.show_preview = false;
+            let defaults = [("anthropic", "Claude"), ("lmstudio", "LM Studio")];
+            profiles.retain(|p| !(defaults.contains(&(p.id.as_str(), p.name.as_str())) && ai::key_for(p).is_none()));
+            if profiles.is_empty() {
+                s.ai_models = Vec::new();
             }
         }
         if !profiles.is_empty() {
@@ -306,7 +320,7 @@ impl Settings {
             self.ui_lang
         ));
         extra.push_str(&format!(
-            "ai_assist={}\nai_agent={}\nai_auto={}\nai_cli_full={}\nquickbar={}\nshow_preview={}\nterm_complete={}\nrestore_session={}\nicon_set={}\n",
+            "ai_assist={}\nai_agent={}\nai_auto={}\nai_cli_full={}\nquickbar={}\nshow_preview={}\nterm_complete={}\nrestore_session={}\nicon_set={}\nimg_thumbs={}\n",
             one_line(&self.ai_assist),
             one_line(&self.ai_agent),
             self.ai_auto.iter().cloned().collect::<Vec<_>>().join(","),
@@ -315,7 +329,8 @@ impl Settings {
             n(self.show_preview),
             n(self.term_complete),
             n(self.restore_session),
-            one_line(&self.icon_set)
+            one_line(&self.icon_set),
+            n(self.img_thumbs)
         ));
         let _ = themes::write_atomic(
             &file(),

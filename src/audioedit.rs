@@ -361,7 +361,7 @@ impl AudioEditor {
                 }
             }
             ui.add_space(4.0);
-            egui::Frame::none().fill(th.field).rounding(6.0).inner_margin(egui::Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
+            egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(egui::Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
                 ui.label(egui::RichText::new(format!("{}  /  {}", hms_ms(self.pos()), hms_ms(self.st.total()))).monospace().size(13.0));
             });
             vsep(ui, th);
@@ -517,7 +517,7 @@ impl AudioEditor {
 
     fn wave_ui(&mut self, ui: &egui::Ui, th: &Theme, r: Rect, resp: &egui::Response) {
         let p = ui.painter_at(r);
-        p.rect_filled(r, 8.0, th.field);
+        p.rect_filled(r, crate::ui::rad(8.0), th.field);
         let ruler = Rect::from_min_size(r.min, vec2(r.width(), 18.0));
         let w = Rect::from_min_max(pos2(r.left() + 8.0, ruler.bottom() + 4.0), pos2(r.right() - 8.0, r.bottom() - 6.0));
         let total = self.st.total().max(0.001);

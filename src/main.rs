@@ -104,7 +104,7 @@ fn row_h() -> f32 {
     ROW_HEIGHT.load(Relaxed) as f32
 }
 /// Ecken-Faktor (Einstellung „Ecken“) in Prozent
-static CORNERS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+pub static CORNERS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
 const HEAD_H: f32 = 32.0;
 const SIDE_ROW_H: f32 = 30.0;
 const ICON: f32 = 22.0;
@@ -239,7 +239,7 @@ fn plugin_texture(ctx: &egui::Context, key: &str, load: impl FnOnce() -> Option<
 
 /// Zeile im Plugin-Katalog: Logo links, Name und Beschreibung, Knopf rechts.
 fn catalog_row(ui: &mut egui::Ui, th: Theme, icon: Option<&egui::TextureHandle>, name: &str, sub: &str, reserve: f32, right: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::none().fill(th.field).rounding(10.0).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.field).rounding(crate::ui::rad(10.0)).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let narrow = ui.available_width() < reserve + 220.0;
         let mut right = Some(right);
@@ -250,7 +250,7 @@ fn catalog_row(ui: &mut egui::Ui, th: Theme, icon: Option<&egui::TextureHandle>,
                     ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
                 None => {
-                    ui.painter().rect_filled(r, 9.0, th.accent.gamma_multiply(0.8));
+                    ui.painter().rect_filled(r, crate::ui::rad(9.0), th.accent.gamma_multiply(0.8));
                     ui::draw(ui.painter(), r.shrink(10.0), Ic::Command, Color32::WHITE);
                 }
             }
@@ -384,8 +384,10 @@ fn parse_hex(s: &str) -> Option<Color32> {
 
 /// Darstellungs-Einstellungen anwenden, die nicht im Theme stecken: Zoom, Zeilenhöhe, Ecken, Schrift
 fn apply_look(ctx: &egui::Context, st: &Settings) {
-    ROW_HEIGHT.store([26, 30, 36][st.density.min(2) as usize], Relaxed);
-    CORNERS.store([30, 100, 170][st.corners.min(2) as usize], Relaxed);
+    // deutlich unterscheidbar; auf dem Handy insgesamt höher (Finger)
+    let rows = if cfg!(target_os = "android") { [32, 40, 50] } else { [24, 30, 40] };
+    ROW_HEIGHT.store(rows[st.density.min(2) as usize], Relaxed);
+    CORNERS.store([0, 100, 200][st.corners.min(2) as usize], Relaxed);
     if std::env::var_os("FOLDEX_SHOT_ZOOM").is_none() {
         ctx.set_zoom_factor(st.ui_zoom.clamp(80, 150) as f32 / 100.0);
     }
@@ -559,6 +561,8 @@ enum Act {
     ToggleDual,
     SwitchPane,
     ShowSettings,
+    /// Einstellungen aus dieser JSON-Datei importieren (mit Vorschau)
+    ImportSettings(PathBuf),
     Undo,
     Redo,
     Compress(Vec<PathBuf>, Format),
@@ -1329,6 +1333,7 @@ struct Pending {
     total: usize,
 }
 
+#[derive(Clone, Copy)]
 enum TrashAsk {
     DeleteSel,
     Empty,
@@ -1396,6 +1401,10 @@ struct App {
     long_buzzed: bool,
     /// Handy: Aktionsfeld unten nach langem Drücken (Einträge bzw. leere Stelle = leere Liste)
     sheet: Option<Vec<PathBuf>>,
+    /// Handy: offenes Blatt der unteren Leiste (0 = keins, 2 = KI, 3 = Werkzeuge, 4 = Mehr)
+    nav_sheet: u8,
+    /// Handy: Aktionsblatt nach langem Drücken in der Seitenleiste (Titel, Einträge)
+    list_sheet: Option<(String, Vec<(Ic, String, Act)>)>,
     /// Einstellungen: Befehl, dessen Tastenkürzel gerade aufgenommen wird; ggf. Konflikt
     key_rec: Option<&'static str>,
     key_conflict: Option<(&'static str, Shortcut, &'static str)>,
@@ -1630,6 +1639,7 @@ impl App {
         let mut icons = Icons::new();
         icons.set_system(st.sys_icons, &ctx);
         icons.set_theme(matico::Set::from_key(&st.icon_set));
+        icons.thumbs = st.img_thumbs;
         boot("Einstellungen, Themes, Symbole");
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let mut starts = launch.paths.clone();
@@ -1717,6 +1727,8 @@ impl App {
             full_rect: None,
             side_right: 0.0,
             tabs_bottom: 0.0,
+            nav_sheet: 0,
+            list_sheet: None,
             long_buzzed: false,
             sheet: None,
             key_rec: None,
@@ -3691,6 +3703,10 @@ impl App {
                 }
             }
             Act::ShowSettings => self.show_settings = true,
+            Act::ImportSettings(p) => {
+                self.show_settings = true;
+                self.import_from(p);
+            }
             Act::Cmd(id) => self.run_cmd(id),
             Act::SubNew(pi, spec) => {
                 let pane = pane_from_spec(&spec, &self.ctx, &self.st, &self.shells);
@@ -4118,10 +4134,15 @@ fn icon_for(label: &str) -> Option<Ic> {
 }
 
 /// Karte mit Überschrift (Einstellungen).
+/// Android: Ordner „Download“ im internen Speicher
+fn android_downloads() -> PathBuf {
+    PathBuf::from("/storage/emulated/0/Download")
+}
+
 /// Bereiche der Einstellungen: (Titel = Titel der Karte, Symbol, Kurzbeschreibung).
 /// Bereiche der Einstellungen für dieses System: auf Android nur, was dort funktioniert
 fn settings_pages() -> Vec<(&'static str, Ic, &'static str)> {
-    const NOT_ON_ANDROID: [&str; 7] = ["Terminal", "Editoren", "Lokale Modelle", "Bildeditor-KI", "Tastenkürzel", "Import / Export", "Deinstallieren"];
+    const NOT_ON_ANDROID: [&str; 6] = ["Terminal", "Editoren", "Lokale Modelle", "Bildeditor-KI", "Tastenkürzel", "Deinstallieren"];
     SETTINGS_PAGES.iter().copied().filter(|p| !cfg!(target_os = "android") || !NOT_ON_ANDROID.contains(&p.0)).collect()
 }
 
@@ -4172,6 +4193,15 @@ fn update_ui(ui: &mut egui::Ui, th: Theme, up: &update::Updater, quit: &Arc<Atom
             }
             ui.label(egui::RichText::new(format!("Update wird geladen … {}", human(g))).size(12.5).color(th.sub));
         }
+        update::State::Ready(p) => {
+            // Android: APK liegt in „Download“ – Dateien-App ist offen, ein Tippen installiert
+            let name = Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let txt = if i18n::english() { format!("Tap “{name}” in Files to install") } else { format!("„{name}“ in Dateien antippen zum Installieren") };
+            if ui.add(egui::Button::new(egui::RichText::new(txt).size(12.5).color(th.accent))).on_hover_text(crate::i18n::tr("Öffnet den Ordner Download in der Dateien-App")).clicked() {
+                #[cfg(target_os = "android")]
+                let _ = Path::new(&p).parent().map(android::show_in_files);
+            }
+        }
         _ if compact => {}
         s => {
             let msg = match &s {
@@ -4202,7 +4232,7 @@ fn settings_card(ui: &mut egui::Ui, th: Theme, title: &str, add: impl FnOnce(&mu
     let _ = th;
     egui::Frame::none()
         .fill(th.field)
-        .rounding(Rounding::same(4.0))
+        .rounding(Rounding::same(crate::ui::rad(4.0)))
         .stroke(Stroke::new(1.0, th.line))
         .inner_margin(Margin::symmetric(14.0, 10.0))
         .show(ui, |ui| {
@@ -4274,8 +4304,8 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, th: Theme, t: f32, cur: &mu
         .collect();
     let total: f32 = widths.iter().sum::<f32>() + 6.0;
     let (rect, _) = ui.allocate_exact_size(vec2(total, 30.0), Sense::hover());
-    ui.painter().rect_filled(rect, 4.0, th.bg);
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, th.line));
+    ui.painter().rect_filled(rect, crate::ui::rad(4.0), th.bg);
+    ui.painter().rect_stroke(rect, crate::ui::rad(4.0), Stroke::new(1.0, th.line));
     let mut x = rect.left() + 3.0;
     for (i, (v, label)) in opts.iter().enumerate() {
         let r = Rect::from_min_size(pos2(x, rect.top() + 3.0), vec2(widths[i], 24.0));
@@ -4283,9 +4313,9 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, th: Theme, t: f32, cur: &mu
         let sel = *cur == *v;
         let k = ui.ctx().animate_bool_with_time(resp.id, sel, t);
         if k > 0.0 {
-            ui.painter().rect_filled(r, 3.0, th.accent.gamma_multiply(k));
+            ui.painter().rect_filled(r, crate::ui::rad(3.0), th.accent.gamma_multiply(k));
         } else if resp.hovered() {
-            ui.painter().rect_filled(r, 3.0, th.hover);
+            ui.painter().rect_filled(r, crate::ui::rad(3.0), th.hover);
         }
         let tc = if sel { Color32::WHITE } else { th.text };
         ui.painter().text(r.center(), Align2::CENTER_CENTER, *label, font.clone(), tc);
@@ -4317,9 +4347,9 @@ enum ThemeAct {
 fn theme_row(ui: &mut egui::Ui, th: Theme, p: &themes::Palette, selected: bool, active: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     if selected {
-        ui.painter().rect_filled(rect, 3.0, th.sel);
+        ui.painter().rect_filled(rect, crate::ui::rad(3.0), th.sel);
     } else if resp.hovered() {
-        ui.painter().rect_filled(rect, 3.0, th.hover);
+        ui.painter().rect_filled(rect, crate::ui::rad(3.0), th.hover);
     }
     let sw = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 7.0), vec2(48.0, 14.0));
     let t = &p.t;
@@ -4353,7 +4383,7 @@ fn paint_theme_preview(ui: &mut egui::Ui, t: &Theme, name: &str) {
         let y = side.top() + 36.0 + i as f32 * 24.0;
         let r = Rect::from_min_size(pos2(side.left() + 6.0, y - 11.0), vec2(side.width() - 12.0, 22.0));
         if i == 1 {
-            p.rect_filled(r, 3.0, t.hover);
+            p.rect_filled(r, crate::ui::rad(3.0), t.hover);
             p.rect_filled(Rect::from_min_size(pos2(r.left(), y - 7.0), vec2(3.0, 14.0)), 1.0, t.accent);
         }
         p.text(pos2(r.left() + 12.0, y), Align2::LEFT_CENTER, *l, f(13.0), t.text);
@@ -4364,7 +4394,7 @@ fn paint_theme_preview(ui: &mut egui::Ui, t: &Theme, name: &str) {
     for (i, (n, d)) in [("main.rs", "Heute 09:12"), ("Cargo.toml", "Gestern 18:40")].iter().enumerate() {
         let r = Rect::from_min_size(pos2(list.left() + 8.0, list.top() + 8.0 + i as f32 * 26.0), vec2(list.width() - 16.0, 24.0));
         if i == 0 {
-            p.rect_filled(r, 3.0, t.sel);
+            p.rect_filled(r, crate::ui::rad(3.0), t.sel);
         }
         p.text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, *n, f(13.0), t.text);
         p.text(pos2(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, *d, f(12.0), t.sub);
@@ -4415,7 +4445,7 @@ fn message_box(ui: &mut egui::Ui, th: Theme, error: bool, lines: &[String]) {
     egui::Frame::none()
         .fill(th.field)
         .stroke(Stroke::new(1.0, if error { red } else { th.line }))
-        .rounding(Rounding::same(3.0))
+        .rounding(Rounding::same(crate::ui::rad(3.0)))
         .inner_margin(Margin::symmetric(12.0, 8.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -4655,10 +4685,10 @@ fn compass_center(r: Rect) -> Rect {
 
 fn paint_compass_center(p: &egui::Painter, th: &Theme, b: Rect, hot: bool, alpha: f32) {
     p.rect_filled(b.expand(1.0).translate(vec2(0.0, 2.0)), 8.0, Color32::from_black_alpha((50.0 * alpha) as u8));
-    p.rect(b, 8.0, if hot { th.accent.gamma_multiply(alpha) } else { th.panel.gamma_multiply(alpha) }, Stroke::new(1.0, th.line.gamma_multiply(alpha)));
+    p.rect(b, crate::ui::rad(8.0), if hot { th.accent.gamma_multiply(alpha) } else { th.panel.gamma_multiply(alpha) }, Stroke::new(1.0, th.line.gamma_multiply(alpha)));
     let inner = b.shrink(8.0);
     let col = if hot { Color32::WHITE } else { th.text };
-    p.rect_stroke(inner, 2.0, Stroke::new(1.2, col.gamma_multiply(alpha)));
+    p.rect_stroke(inner, crate::ui::rad(2.0), Stroke::new(1.2, col.gamma_multiply(alpha)));
     // kleine Tab-Leiste oben
     p.rect_filled(Rect::from_min_size(inner.min, vec2(inner.width() * 0.45, 4.0)), 1.0, col.gamma_multiply(alpha));
     p.line_segment([pos2(inner.left(), inner.top() + 4.0), pos2(inner.right(), inner.top() + 4.0)], Stroke::new(1.0, col.gamma_multiply(alpha)));
@@ -4667,11 +4697,11 @@ fn paint_compass_center(p: &egui::Painter, th: &Theme, b: Rect, hot: bool, alpha
 /// Ein Kompass-Feld: Rahmen mit dem Teil, der belegt wird (gefüllt).
 fn paint_compass_button(p: &egui::Painter, th: &Theme, z: Zone, b: Rect, hot: bool, alpha: f32) {
     p.rect_filled(b.expand(1.0).translate(vec2(0.0, 2.0)), 8.0, Color32::from_black_alpha((50.0 * alpha) as u8));
-    p.rect(b, 8.0, if hot { th.accent.gamma_multiply(alpha) } else { th.panel.gamma_multiply(alpha) }, Stroke::new(1.0, th.line.gamma_multiply(alpha)));
+    p.rect(b, crate::ui::rad(8.0), if hot { th.accent.gamma_multiply(alpha) } else { th.panel.gamma_multiply(alpha) }, Stroke::new(1.0, th.line.gamma_multiply(alpha)));
     let inner = b.shrink(8.0);
     let col = if hot { Color32::WHITE } else { th.text };
-    p.rect_stroke(inner, 2.0, Stroke::new(1.2, col.gamma_multiply(alpha)));
-    p.rect_filled(z.rect(inner), 2.0, col.gamma_multiply(0.8 * alpha));
+    p.rect_stroke(inner, crate::ui::rad(2.0), Stroke::new(1.2, col.gamma_multiply(alpha)));
+    p.rect_filled(z.rect(inner), crate::ui::rad(2.0), col.gamma_multiply(0.8 * alpha));
 }
 
 /// Symbol eines Schnellleisten-Knopfs (Einstellungen).
@@ -5289,6 +5319,14 @@ impl App {
                     w.dev_gray();
                 }
             }
+            // Papierkorb (Windows) – nur Ansicht, nichts wird gelöscht
+            if view == "trash" {
+                self.open_trash();
+            }
+            // Ordner öffnen (z. B. für Bildvorschau-Test)
+            if let Some(d) = view.strip_prefix("go:") {
+                self.apply(Act::Go(PathBuf::from(d)));
+            }
             if view == "ctrash" {
                 if let Some(a) = cloudlogin::accounts().into_iter().find(|a| a.key == "gdrive") {
                     self.apply(Act::CloudTrash("gdrive", Some(a.remote), a.name));
@@ -5707,7 +5745,7 @@ impl App {
                 let hovering_os = ctx.input(|i| !i.raw.hovered_files.is_empty());
                 if (self.drag.is_some() || hovering_os) && ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| panel.contains(p)) {
                     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::new("ai_drop")));
-                    p.rect(panel.shrink(6.0), 10.0, th.accent.gamma_multiply(0.12), Stroke::new(2.0, th.accent));
+                    p.rect(panel.shrink(6.0), crate::ui::rad(10.0), th.accent.gamma_multiply(0.12), Stroke::new(2.0, th.accent));
                     p.text(panel.center(), Align2::CENTER_CENTER, if a.image { "Bild als Vorlage ablegen" } else { "Dateien anhängen" }, FontId::proportional(16.0), th.accent);
                 }
             });
@@ -5940,7 +5978,7 @@ impl App {
         if lifted {
             // schwebend: Schatten + Rahmen
             ui.painter().rect_filled(r.translate(vec2(0.0, 3.0)).expand(1.0), 6.0, Color32::from_black_alpha(60));
-            ui.painter().rect(r, 6.0, th.bg, Stroke::new(1.0, th.accent));
+            ui.painter().rect(r, crate::ui::rad(6.0), th.bg, Stroke::new(1.0, th.accent));
         } else if selected {
             ui.painter().rect_filled(r, top, th.bg);
         } else if hover_t > 0.0 || target {
@@ -6446,7 +6484,7 @@ impl App {
                     p.rect_filled(full.shrink(6.0).expand(e).translate(vec2(0.0, 3.0)), 10.0 + e, Color32::from_black_alpha(10 + k * 4));
                 }
                 let r = full.shrink(8.0);
-                p.rect(r, 10.0, th.bg, Stroke::new(1.0, th.line));
+                p.rect(r, crate::ui::rad(10.0), th.bg, Stroke::new(1.0, th.line));
                 // Titelleiste wie ein Mini-Fenster
                 let bar = Rect::from_min_size(r.min, vec2(r.width(), 34.0));
                 p.rect_filled(bar, Rounding { nw: 10.0, ne: 10.0, sw: 0.0, se: 0.0 }, th.panel);
@@ -6472,7 +6510,7 @@ impl App {
                 }
                 // Was beim Loslassen passiert
                 let pill = Rect::from_min_max(pos2(r.left() + 8.0, r.bottom() - 32.0), pos2(r.right() - 8.0, r.bottom() - 8.0));
-                p.rect_filled(pill, 6.0, th.accent.gamma_multiply(0.16));
+                p.rect_filled(pill, crate::ui::rad(6.0), th.accent.gamma_multiply(0.16));
                 let (ic, text) = if into_window {
                     (Ic::Plus, "Loslassen: in dieses Fenster einfügen".to_string())
                 } else if multi_monitor {
@@ -6525,7 +6563,7 @@ impl App {
                 };
                 if allowed {
                     // Kachel leicht abdunkeln, Zielbereich als Vorschau, Kompass in der Mitte
-                    painter.rect_filled(lr.shrink(2.0), 8.0, Color32::from_black_alpha((40.0 * show) as u8));
+                    painter.rect_filled(lr.shrink(2.0), crate::ui::rad(8.0), Color32::from_black_alpha((40.0 * show) as u8));
                     if self.sub_reorder.is_some_and(|(p, _)| p == leaf) {
                         ctx.request_repaint();
                         return;
@@ -6534,7 +6572,7 @@ impl App {
                     let zone = if merge { None } else { self.zone_at(pos).filter(|(l, _)| *l == leaf).map(|(_, z)| z) };
                     let mut pill: Option<(Pos2, &str, Ic)> = None;
                     if merge {
-                        painter.rect(lr.shrink(6.0), 8.0, th.accent.gamma_multiply(0.18 * show), Stroke::new(2.0, th.accent.gamma_multiply(show)));
+                        painter.rect(lr.shrink(6.0), crate::ui::rad(8.0), th.accent.gamma_multiply(0.18 * show), Stroke::new(2.0, th.accent.gamma_multiply(show)));
                         pill = Some((pos2(lr.center().x, lr.top() + 52.0), "Als Tab in diese Kachel", Ic::Plus));
                     }
                     if let Some(z) = zone {
@@ -6543,7 +6581,7 @@ impl App {
                             pos2(ctx.animate_value_with_time(Id::new("sn_a"), tr.min.x, t), ctx.animate_value_with_time(Id::new("sn_b"), tr.min.y, t)),
                             pos2(ctx.animate_value_with_time(Id::new("sn_c"), tr.max.x, t), ctx.animate_value_with_time(Id::new("sn_d"), tr.max.y, t)),
                         );
-                        painter.rect(rr, 8.0, th.accent.gamma_multiply(0.22 * show), Stroke::new(2.0, th.accent.gamma_multiply(show)));
+                        painter.rect(rr, crate::ui::rad(8.0), th.accent.gamma_multiply(0.22 * show), Stroke::new(2.0, th.accent.gamma_multiply(show)));
                         // Beschriftung am äußeren Rand des Zielbereichs – nie unter dem Kompass
                         let y = if z == Zone::Bottom { rr.bottom() - 26.0 } else { rr.top() + 26.0 };
                         pill = Some((pos2(rr.center().x, y), z.label(), Ic::Split));
@@ -6557,15 +6595,15 @@ impl App {
                         let g = painter.layout_no_wrap(label.to_string(), FontId::proportional(13.0), Color32::WHITE);
                         let pr = Rect::from_center_size(at, vec2(g.size().x + 40.0, 26.0));
                         painter.rect_filled(pr.translate(vec2(0.0, 2.0)), 13.0, Color32::from_black_alpha((60.0 * show) as u8));
-                        painter.rect_filled(pr, 13.0, th.accent.gamma_multiply(show));
+                        painter.rect_filled(pr, crate::ui::rad(13.0), th.accent.gamma_multiply(show));
                         ui::draw(&painter, Rect::from_center_size(pos2(pr.left() + 16.0, pr.center().y), vec2(13.0, 13.0)), ic, Color32::WHITE);
                         painter.galley(pos2(pr.left() + 28.0, pr.center().y - g.size().y / 2.0), g, Color32::WHITE);
                     }
                 } else {
-                    painter.rect_filled(lr.shrink(2.0), 8.0, Color32::from_black_alpha((60.0 * show) as u8));
+                    painter.rect_filled(lr.shrink(2.0), crate::ui::rad(8.0), Color32::from_black_alpha((60.0 * show) as u8));
                     let g = painter.layout_no_wrap("Auf eine andere Kachel ziehen".to_string(), FontId::proportional(13.0), Color32::WHITE);
                     let pill = Rect::from_center_size(lr.center(), vec2(g.size().x + 28.0, 28.0));
-                    painter.rect_filled(pill, 14.0, Color32::from_black_alpha((160.0 * show) as u8));
+                    painter.rect_filled(pill, crate::ui::rad(14.0), Color32::from_black_alpha((160.0 * show) as u8));
                     painter.galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
                 }
             }
@@ -6573,7 +6611,7 @@ impl App {
         // Tab-Leiste als Ziel: Teilfenster / fremder Tab wird zu einem neuen Tab
         if in_bar && !matches!(kind, Some(DragKind::Tab(_))) {
             let r = self.tabbar_rect.shrink2(vec2(4.0, 3.0));
-            painter.rect(r, 8.0, th.accent.gamma_multiply(0.12), Stroke::new(1.5, th.accent));
+            painter.rect(r, crate::ui::rad(8.0), th.accent.gamma_multiply(0.12), Stroke::new(1.5, th.accent));
             ui::draw(&painter, Rect::from_center_size(r.center() - vec2(70.0, 0.0), vec2(14.0, 14.0)), Ic::Plus, th.accent);
             painter.text(r.center() + vec2(8.0, 0.0), Align2::CENTER_CENTER, "Als eigenen Tab ablegen", FontId::proportional(13.5), th.accent);
         }
@@ -6584,7 +6622,7 @@ impl App {
             let w = (g.size().x + 52.0).clamp(140.0, 280.0);
             let r = Rect::from_min_size(pos + vec2(16.0, 12.0), vec2(w, 34.0));
             painter.rect_filled(r.translate(vec2(0.0, 3.0)).expand(1.0), 9.0, Color32::from_black_alpha(55));
-            painter.rect(r, 8.0, th.bg, Stroke::new(1.0, th.line));
+            painter.rect(r, crate::ui::rad(8.0), th.bg, Stroke::new(1.0, th.line));
             painter.rect_filled(Rect::from_min_size(r.min + vec2(0.0, 6.0), vec2(3.0, r.height() - 12.0)), 2.0, th.accent);
             ui::draw(&painter, Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(15.0, 15.0)), Ic::Window, th.accent);
             text_trunc(&painter, pos2(r.left() + 36.0, r.center().y), &label, FontId::proportional(13.0), th.text, r.width() - 46.0);
@@ -6742,7 +6780,7 @@ impl App {
                 let cresp = ui.interact(cr_hit, Id::new(("tabx", tab_id)), Sense::click());
                 if resp.hovered() || selected {
                     if cresp.hovered() {
-                        ui.painter().rect_filled(cr, 4.0, th.hover);
+                        ui.painter().rect_filled(cr, crate::ui::rad(4.0), th.hover);
                     }
                     let c = cr.center();
                     let s = Stroke::new(1.3, th.sub);
@@ -6783,7 +6821,7 @@ impl App {
                 self.tab_scroll = (self.tab_scroll + tresp.drag_delta().x * max_scroll / (strip.width() - len).max(1.0)).clamp(0.0, max_scroll);
             }
             let hot = tresp.hovered() || tresp.dragged() || ui.rect_contains_pointer(rect);
-            ui.painter().rect_filled(thumb, 2.0, th.sub.gamma_multiply(if hot { 0.55 } else { 0.25 }));
+            ui.painter().rect_filled(thumb, crate::ui::rad(2.0), th.sub.gamma_multiply(if hot { 0.55 } else { 0.25 }));
             // Kanten zeigen, dass es links/rechts weitergeht
             for (edge, dir) in [(strip.left(), 1.0), (strip.right(), -1.0)] {
                 let more = if dir > 0.0 { self.tab_scroll > 0.5 } else { self.tab_scroll < max_scroll - 0.5 };
@@ -6873,14 +6911,14 @@ fn preview_split(full: Rect, side: PvSide, share: f32) -> (Rect, Rect, Rect) {
 /// Symbol „Vorschau links/rechts/oben/unten“: Fensterumriss mit gefülltem Streifen auf der jeweiligen Seite.
 fn paint_side_icon(p: &egui::Painter, c: Pos2, s: PvSide, col: Color32) {
     let r = Rect::from_center_size(c, vec2(14.0, 11.0));
-    p.rect_stroke(r, 2.0, Stroke::new(1.2, col));
+    p.rect_stroke(r, crate::ui::rad(2.0), Stroke::new(1.2, col));
     let band = match s {
         PvSide::Left => Rect::from_min_max(r.min, pos2(r.left() + 5.0, r.bottom())),
         PvSide::Right => Rect::from_min_max(pos2(r.right() - 5.0, r.top()), r.max),
         PvSide::Top => Rect::from_min_max(r.min, pos2(r.right(), r.top() + 4.5)),
         PvSide::Bottom => Rect::from_min_max(pos2(r.left(), r.bottom() - 4.5), r.max),
     };
-    p.rect_filled(band, 2.0, col);
+    p.rect_filled(band, crate::ui::rad(2.0), col);
 }
 
 /// Menü „Neu“ der Tab-Leiste: Tab, Terminal (je Shell), Git, Fenster (je Monitor).
@@ -6984,7 +7022,7 @@ impl App {
         let th = self.th;
         let (rect, resp) = ui.allocate_exact_size(vec2(w.max(60.0), 34.0), Sense::click());
         ui.painter()
-            .rect(rect, 6.0, th.field, Stroke::new(1.0, th.line));
+            .rect(rect, crate::ui::rad(6.0), th.field, Stroke::new(1.0, th.line));
         if pn.crumb_edit.is_some() {
             let mut buf = pn.crumb_edit.take().unwrap();
             let te = egui::TextEdit::singleline(&mut buf)
@@ -7065,7 +7103,7 @@ impl App {
                 self.drag.is_some() && self.drop_target == Some(Dest::Dir(segs[i].1.clone()));
             if sr.hovered() || is_target {
                 ui.painter()
-                    .rect_filled(r, 4.0, if is_target { th.sel } else { th.hover });
+                    .rect_filled(r, crate::ui::rad(4.0), if is_target { th.sel } else { th.hover });
             }
             ui.painter().text(
                 r.center(),
@@ -7093,7 +7131,7 @@ impl App {
         let th = self.th;
         let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
         ui.painter()
-            .rect(rect, 6.0, th.field, Stroke::new(1.0, th.line));
+            .rect(rect, crate::ui::rad(6.0), th.field, Stroke::new(1.0, th.line));
         let c = pos2(rect.left() + 17.0, rect.center().y - 1.0);
         ui.painter().circle_stroke(c, 5.0, Stroke::new(1.5, th.sub));
         ui.painter().line_segment(
@@ -7165,13 +7203,13 @@ impl App {
             self.cloud_drag = Some(idx);
         }
         if self.cloud_drag == Some(idx) {
-            ui.painter().rect_filled(inner, 5.0, th.sel);
+            ui.painter().rect_filled(inner, crate::ui::rad(5.0), th.sel);
         }
         let is_target = self.drag.is_some() && self.drop_target == Some(Dest::Dir(c.path.clone()));
         if current || is_target {
-            ui.painter().rect_filled(inner, 6.0, th.sel);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.sel);
         } else if resp.hovered() && self.drag.is_none() {
-            ui.painter().rect_filled(inner, 6.0, th.hover);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.hover);
         }
         let cy = if space.is_some() || hint { rect.top() + SIDE_ROW_H / 2.0 } else { rect.center().y };
         let ir = Rect::from_min_size(pos2(inner.left() + 12.0, cy - 9.0), vec2(18.0, 18.0));
@@ -7186,9 +7224,9 @@ impl App {
             let frac = if total > 0 { total.saturating_sub(free) as f32 / total as f32 } else { 0.0 };
             let bx = pos2(ir.left(), rect.top() + SIDE_ROW_H + 1.0);
             let bar = Rect::from_min_size(bx, vec2((inner.right() - 14.0 - bx.x).max(20.0), 8.0));
-            ui.painter().rect_filled(bar, 3.0, th.line);
+            ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
             let fill = Rect::from_min_size(bar.min, vec2(bar.width() * frac.clamp(0.0, 1.0), bar.height()));
-            ui.painter().rect_filled(fill, 3.0, if frac > 0.9 { Color32::from_rgb(210, 70, 60) } else { th.accent });
+            ui.painter().rect_filled(fill, crate::ui::rad(3.0), if frac > 0.9 { Color32::from_rgb(210, 70, 60) } else { th.accent });
             ui.painter().text(pos2(bar.left(), bar.bottom() + 5.0), Align2::LEFT_TOP, format!("{} {} {}", fsops::human(free), i18n::pick("frei von", "free of"), fsops::human(total)), FontId::proportional(11.5), th.sub);
         }
         if hint {
@@ -7302,7 +7340,7 @@ impl App {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 for h in hits.iter() {
                     let fname = h.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let fr = egui::Frame::none().fill(th.field).rounding(6.0).inner_margin(Margin::same(8.0)).show(ui, |ui| {
+                    let fr = egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(Margin::same(8.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(egui::RichText::new(&fname).strong());
                         ui.label(egui::RichText::new(format!("Passt, weil: {}", h.why)).size(12.0).color(th.accent));
@@ -7484,9 +7522,9 @@ impl App {
         let inner = rect.shrink2(vec2(6.0, 1.0));
         let cur = self.pane().start;
         if cur {
-            ui.painter().rect_filled(inner, 6.0, th.sel);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.sel);
         } else if resp.hovered() {
-            ui.painter().rect_filled(inner, 6.0, th.hover);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.hover);
         }
         let ir = Rect::from_min_size(pos2(inner.left() + 12.0, rect.center().y - 9.0), vec2(18.0, 18.0));
         ui::draw(ui.painter(), ir.shrink(1.0), Ic::Home, if cur { th.accent } else { th.text });
@@ -7580,7 +7618,7 @@ impl App {
                 let card_fill = if on_img { Color32::from_black_alpha(120) } else { mix(th.panel, th.accent, if th.dark { 0.10 } else { 0.07 }) };
                 egui::Frame::none()
                     .fill(card_fill)
-                    .rounding(18.0)
+                    .rounding(crate::ui::rad(18.0))
                     .stroke(Stroke::new(1.0, if on_img { Color32::from_white_alpha(28) } else { mix(th.line, th.accent, 0.25) }))
                     .inner_margin(Margin { left: 26.0, right: 22.0, top: 22.0, bottom: 22.0 })
                     .show(ui, |ui| {
@@ -7623,7 +7661,7 @@ impl App {
                             ui.add_space(16.0);
                             // Suchfeld mit Lupe
                             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
-                            ui.painter().rect(rect, 12.0, th.field, Stroke::new(1.0, th.line));
+                            ui.painter().rect(rect, crate::ui::rad(12.0), th.field, Stroke::new(1.0, th.line));
                             let c = pos2(rect.left() + 20.0, rect.center().y - 1.0);
                             ui.painter().circle_stroke(c, 6.0, Stroke::new(1.6, th.sub));
                             ui.painter().line_segment([c + vec2(4.3, 4.3), c + vec2(9.0, 9.0)], Stroke::new(1.6, th.sub));
@@ -7796,7 +7834,7 @@ impl App {
                     let frac = if total > 0 { total.saturating_sub(free) as f32 / total as f32 } else { 0.0 };
                     let by = ny + if big == 2 { 16.0 } else { 11.0 };
                     let bar = Rect::from_min_size(pos2(tx, by), vec2(tmax.max(20.0), 6.0));
-                    ui.painter().rect_filled(bar, 3.0, th.line);
+                    ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
                     ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2((bar.width() * frac.clamp(0.0, 1.0)).max(6.0), 6.0)), 3.0, if frac > 0.9 { Color32::from_rgb(220, 72, 62) } else { th.accent });
                     if big > 0 {
                         text_trunc(ui.painter(), pos2(tx, bar.bottom() + 8.0), &format!("{} {} {}", human(free), i18n::pick("frei von", "free of"), human(total)), FontId::proportional(11.0), th.sub, tmax);
@@ -7875,7 +7913,7 @@ impl App {
         }
         let t = ui.ctx().animate_bool(resp.id, *on);
         let bg = if *on { th.accent } else if resp.hovered() { th.sub } else { th.line };
-        ui.painter().rect_filled(r, 11.0, bg);
+        ui.painter().rect_filled(r, crate::ui::rad(11.0), bg);
         let x = egui::lerp(r.left() + 11.0..=r.right() - 11.0, t);
         ui.painter().circle_filled(pos2(x, r.center().y), 8.0, Color32::WHITE);
         resp.clicked()
@@ -7886,7 +7924,7 @@ impl App {
         let font = FontId::proportional(13.0);
         let widths: Vec<f32> = opts.iter().map(|o| ui.painter().layout_no_wrap(o.to_string(), font.clone(), th.text).size().x + 26.0).collect();
         let (rect, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 6.0, 32.0), Sense::hover());
-        ui.painter().rect(rect, 9.0, th.field, Stroke::new(1.0, th.line));
+        ui.painter().rect(rect, crate::ui::rad(9.0), th.field, Stroke::new(1.0, th.line));
         let mut x = rect.left() + 3.0;
         let mut changed = false;
         for (i, (o, w)) in opts.iter().zip(&widths).enumerate() {
@@ -7894,9 +7932,9 @@ impl App {
             let resp = ui.interact(r, ui.id().with(("segment", id, i)), Sense::click());
             let on = *sel as usize == i;
             if on {
-                ui.painter().rect_filled(r, 7.0, th.accent);
+                ui.painter().rect_filled(r, crate::ui::rad(7.0), th.accent);
             } else if resp.hovered() {
-                ui.painter().rect_filled(r, 7.0, th.hover);
+                ui.painter().rect_filled(r, crate::ui::rad(7.0), th.hover);
             }
             ui.painter().text(r.center(), Align2::CENTER_CENTER, *o, font.clone(), if on { th.on_accent() } else { th.text });
             if resp.clicked() && !on {
@@ -7912,7 +7950,7 @@ impl App {
     fn chevron(ui: &mut egui::Ui, th: Theme, up: bool, enabled: bool) -> bool {
         let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), if enabled { Sense::click() } else { Sense::hover() });
         if enabled && resp.hovered() {
-            ui.painter().rect_filled(r, 7.0, th.hover);
+            ui.painter().rect_filled(r, crate::ui::rad(7.0), th.hover);
         }
         let c = r.center();
         let d = if up { -1.0 } else { 1.0 };
@@ -7926,7 +7964,7 @@ impl App {
         ui.add_space(22.0);
         ui.label(egui::RichText::new(title).size(13.0).strong().color(th.sub));
         ui.add_space(8.0);
-        egui::Frame::none().fill(th.panel).rounding(14.0).stroke(Stroke::new(1.0, th.line)).inner_margin(Margin::symmetric(18.0, 6.0)).show(ui, |ui| {
+        egui::Frame::none().fill(th.panel).rounding(crate::ui::rad(14.0)).stroke(Stroke::new(1.0, th.line)).inner_margin(Margin::symmetric(18.0, 6.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
         });
@@ -8221,7 +8259,7 @@ impl App {
             });
             if v.confirm > 0 {
                 ui.add_space(10.0);
-                egui::Frame::none().fill(th.panel).rounding(10.0).stroke(Stroke::new(1.0, th.danger)).inner_margin(Margin::same(12.0)).show(ui, |ui| {
+                egui::Frame::none().fill(th.panel).rounding(crate::ui::rad(10.0)).stroke(Stroke::new(1.0, th.danger)).inner_margin(Margin::same(12.0)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let t = if v.confirm == 1 { format!("{n} Element(e) endgültig löschen?") } else { "Den ganzen Papierkorb leeren?".into() };
                     ui.label(egui::RichText::new(format!("{t} Das lässt sich nicht rückgängig machen.")).color(th.danger));
@@ -8278,9 +8316,9 @@ impl App {
                         let (r, resp) = ui.allocate_exact_size(vec2(w, 38.0), Sense::click());
                         let on = v.sel.contains(&it.id);
                         if on {
-                            ui.painter().rect_filled(r, 6.0, th.sel);
+                            ui.painter().rect_filled(r, crate::ui::rad(6.0), th.sel);
                         } else if resp.hovered() {
-                            ui.painter().rect_filled(r, 6.0, th.hover);
+                            ui.painter().rect_filled(r, crate::ui::rad(6.0), th.hover);
                         }
                         Self::check(ui, th, Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(16.0, 16.0)), on);
                         let ir = Rect::from_center_size(pos2(r.left() + 48.0, r.center().y), vec2(20.0, 20.0));
@@ -8314,10 +8352,10 @@ impl App {
     /// Kästchen zum Auswählen
     fn check(ui: &egui::Ui, th: Theme, r: Rect, on: bool) {
         if on {
-            ui.painter().rect_filled(r, 4.0, th.accent);
+            ui.painter().rect_filled(r, crate::ui::rad(4.0), th.accent);
             ui.painter().add(egui::Shape::line(vec![r.left_center() + vec2(3.5, 0.0), r.center_bottom() + vec2(-1.0, -4.0), r.right_top() + vec2(-3.5, 4.0)], Stroke::new(1.8, Color32::WHITE)));
         } else {
-            ui.painter().rect_stroke(r, 4.0, Stroke::new(1.2, th.sub));
+            ui.painter().rect_stroke(r, crate::ui::rad(4.0), Stroke::new(1.2, th.sub));
         }
     }
 
@@ -8327,7 +8365,7 @@ impl App {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SIDE_ROW_H), Sense::click());
         let inner = rect.shrink2(vec2(6.0, 1.0));
         if resp.hovered() {
-            ui.painter().rect_filled(inner, 6.0, th.hover);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.hover);
         }
         let ir = Rect::from_min_size(pos2(inner.left() + 13.0, rect.center().y - 8.0), vec2(16.0, 16.0));
         ui::draw(ui.painter(), ir, Ic::Plus, th.sub);
@@ -8357,7 +8395,7 @@ impl App {
                     let auth = cloudlogin::auth(pr.key);
                     let form_open = self.cloud_form.as_ref().is_some_and(|f| f.0 == pr.key);
                     let this_login = login.as_ref().filter(|l| l.0 == pr.key).map(|l| l.1.clone());
-                    egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, if form_open || this_login.is_some() { th.accent } else { th.line })).rounding(8.0).inner_margin(Margin::symmetric(10.0, 7.0)).show(ui, |ui| {
+                    egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, if form_open || this_login.is_some() { th.accent } else { th.line })).rounding(crate::ui::rad(8.0)).inner_margin(Margin::symmetric(10.0, 7.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -8563,7 +8601,7 @@ impl App {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let drop_here = pin_zone && self.drag.is_some() && self.drop_target == Some(Dest::Pin);
         if drop_here {
-            ui.painter().rect_filled(rect, 4.0, th.sel);
+            ui.painter().rect_filled(rect, crate::ui::rad(4.0), th.sel);
         }
         let label = if drop_here {
             format!("{title}  –  zum Anheften loslassen")
@@ -8616,12 +8654,12 @@ impl App {
             self.drag.is_some() && self.drop_target == Some(Dest::Dir(path.to_path_buf()));
         let inner = rect.shrink2(vec2(6.0, 1.0));
         if current || is_target {
-            ui.painter().rect_filled(inner, 6.0, th.sel);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.sel);
             if is_target {
-                ui.painter().rect_stroke(inner.shrink(0.5), 6.0, Stroke::new(1.5, th.accent));
+                ui.painter().rect_stroke(inner.shrink(0.5), crate::ui::rad(6.0), Stroke::new(1.5, th.accent));
             }
         } else if resp.hovered() && self.drag.is_none() {
-            ui.painter().rect_filled(inner, 6.0, th.hover);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.hover);
         }
         if current {
             ui.painter().rect_filled(
@@ -8663,9 +8701,9 @@ impl App {
             let frac = if total > 0 { used as f32 / total as f32 } else { 0.0 };
             let bx = pos2(ir.left(), rect.top() + SIDE_ROW_H + 1.0);
             let bar = Rect::from_min_size(bx, vec2((inner.right() - 14.0 - bx.x).max(20.0), 8.0));
-            ui.painter().rect_filled(bar, 3.0, th.line);
+            ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
             let fill = Rect::from_min_size(bar.min, vec2(bar.width() * frac.clamp(0.0, 1.0), bar.height()));
-            ui.painter().rect_filled(fill, 3.0, if frac > 0.9 { Color32::from_rgb(210, 70, 60) } else { th.accent });
+            ui.painter().rect_filled(fill, crate::ui::rad(3.0), if frac > 0.9 { Color32::from_rgb(210, 70, 60) } else { th.accent });
             ui.painter().text(
                 pos2(bar.left(), bar.bottom() + 5.0),
                 Align2::LEFT_TOP,
@@ -8681,7 +8719,7 @@ impl App {
                 self.side_drag = Some(i);
             }
             if self.side_drag == Some(i) {
-                ui.painter().rect_filled(inner, 5.0, th.sel);
+                ui.painter().rect_filled(inner, crate::ui::rad(5.0), th.sel);
             }
         }
         if resp.clicked() {
@@ -8691,6 +8729,28 @@ impl App {
             acts.push(Act::TabOpen(path.to_path_buf()));
         }
         let (p2, n) = (path.to_path_buf(), self.side.pins.len());
+        if cfg!(target_os = "android") {
+            if resp.secondary_clicked() {
+                let mut v: Vec<(Ic, String, Act)> = vec![(Ic::Open, "Öffnen".into(), Act::Go(p2.clone()))];
+                if let Some(i) = pin_idx {
+                    v.push((Ic::Rename, "Umbenennen".into(), Act::SideRename(i)));
+                    if i > 0 {
+                        v.push((Ic::Up, "Nach oben verschieben".into(), Act::PinMove(i, i - 1)));
+                    }
+                    if i + 1 < n {
+                        v.push((Ic::ChevD, "Nach unten verschieben".into(), Act::PinMove(i, i + 1)));
+                    }
+                    v.push((Ic::Pin, "Von Schnellzugriff lösen".into(), Act::Unpin(i)));
+                } else {
+                    v.push((Ic::Pin, "An Schnellzugriff anheften".into(), Act::Pin(p2.clone())));
+                    v.push((Ic::Close, "Aus der Seitenleiste entfernen".into(), Act::SideHide(p2.clone())));
+                }
+                v.push((Ic::Star, "Icon ändern …".into(), Act::FolderIcon(p2.clone())));
+                v.push((Ic::Info, "Eigenschaften".into(), Act::Props(p2.clone())));
+                self.list_sheet = Some((label.to_string(), v));
+            }
+            return;
+        }
         resp.context_menu(|ui| {
             if menu_item(ui, "Öffnen", "", true) {
                 acts.push(Act::Go(p2.clone()));
@@ -8743,7 +8803,7 @@ impl App {
         let repo = &self.git[i];
         let current = cwd.starts_with(&repo.path);
         if current || (resp.hovered() && self.drag.is_none()) {
-            ui.painter().rect_filled(inner, 3.0, th.hover);
+            ui.painter().rect_filled(inner, crate::ui::rad(3.0), th.hover);
         }
         let ir = Rect::from_min_size(pos2(inner.left() + 12.0, rect.center().y - 9.0), vec2(18.0, 18.0));
         self.icons.paint(ui.painter(), ir, IconKind::Dir, ".git", "", false, PathBuf::new);
@@ -8802,11 +8862,15 @@ impl App {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SIDE_ROW_H), Sense::click());
         let inner = rect.shrink2(vec2(6.0, 1.0));
         if resp.hovered() && self.drag.is_none() {
-            ui.painter().rect_filled(inner, 6.0, th.hover);
+            ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.hover);
         }
         let ir = Rect::from_center_size(pos2(inner.left() + 21.0, rect.center().y), vec2(16.0, 16.0));
         ui::draw(ui.painter(), ir, Ic::Clock, th.sub);
-        let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let name = if cfg!(target_os = "android") && (p == Path::new("/storage/emulated/0") || p == Path::new("/sdcard")) {
+            i18n::tr("Interner Speicher").to_string()
+        } else {
+            p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+        };
         text_trunc(ui.painter(), pos2(ir.right() + 11.0, rect.center().y), &name, FontId::proportional(14.0), th.text, inner.right() - 8.0 - (ir.right() + 11.0));
         self.zones.push((rect, Dest::Dir(p.to_path_buf())));
         let resp = resp.on_hover_text(p.display().to_string());
@@ -8817,6 +8881,18 @@ impl App {
             acts.push(Act::Go(p.to_path_buf()));
         }
         let p2 = p.to_path_buf();
+        if cfg!(target_os = "android") {
+            if resp.secondary_clicked() {
+                let v: Vec<(Ic, String, Act)> = vec![
+                    (Ic::Open, "Öffnen".into(), Act::Go(p2.clone())),
+                    (Ic::Pin, "An Schnellzugriff anheften".into(), Act::Pin(p2.clone())),
+                    (Ic::Clock, "Verlauf löschen".into(), Act::Cmd("app.clearrecent")),
+                    (Ic::Info, "Eigenschaften".into(), Act::Props(p2.clone())),
+                ];
+                self.list_sheet = Some((name, v));
+            }
+            return;
+        }
         resp.context_menu(|ui| {
             if menu_item(ui, "Öffnen", "", true) {
                 acts.push(Act::Go(p2.clone()));
@@ -8847,9 +8923,9 @@ impl App {
                 let inner = rect.shrink2(vec2(6.0, 1.0));
                 let drop_here = self.drag.is_some() && self.drop_target == Some(Dest::Trash);
                 if drop_here || current {
-                    ui.painter().rect_filled(inner, 5.0, if drop_here { th.sel } else { th.hover });
+                    ui.painter().rect_filled(inner, crate::ui::rad(5.0), if drop_here { th.sel } else { th.hover });
                 } else if resp.hovered() && self.drag.is_none() {
-                    ui.painter().rect_filled(inner, 5.0, th.hover);
+                    ui.painter().rect_filled(inner, crate::ui::rad(5.0), th.hover);
                 }
                 let ir = Rect::from_min_size(pos2(inner.left() + 12.0, rect.center().y - 9.0), vec2(18.0, 18.0));
                 self.icons.paint_trash(ui.painter(), ir, self.trash_bytes.is_some_and(|b| b > 0));
@@ -8950,7 +9026,7 @@ impl App {
                         Sense::hover(),
                     );
                     ui.painter()
-                        .rect(rect, 6.0, th.field, Stroke::new(1.0, th.line));
+                        .rect(rect, crate::ui::rad(6.0), th.field, Stroke::new(1.0, th.line));
                     let c = pos2(rect.left() + 17.0, rect.center().y - 1.0);
                     ui.painter().circle_stroke(c, 5.0, Stroke::new(1.5, th.sub));
                     ui.painter().line_segment(
@@ -9032,6 +9108,193 @@ impl App {
         });
     }
 
+    /// Handy: untere Leiste mit großen Zielen – Neu, KI, Werkzeuge, Mehr
+    fn ui_phone_nav(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+        let th = self.th;
+        let mut items: Vec<(Ic, &str, u8)> = vec![(Ic::Plus, "Neu", 1)];
+        if self.st.ai_enabled {
+            items.push((Ic::Spark, "KI", 2));
+        }
+        items.push((Ic::Tools, "Werkzeuge", 3));
+        items.push((Ic::Gear, "Mehr", 4));
+        let full = ui.available_width();
+        let (bar, _) = ui.allocate_exact_size(vec2(full, 58.0), Sense::hover());
+        ui.painter().line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, th.line));
+        let w = full / items.len() as f32;
+        for (k, (ic, label, id)) in items.into_iter().enumerate() {
+            let r = Rect::from_min_size(pos2(bar.left() + w * k as f32, bar.top()), vec2(w, bar.height()));
+            let resp = ui.interact(r, ui.id().with(("phone_nav", id)), Sense::click());
+            let on = self.nav_sheet == id || (id == 1 && self.sheet.as_ref().is_some_and(|s| s.is_empty()));
+            if on || resp.is_pointer_button_down_on() {
+                ui.painter().rect_filled(Rect::from_center_size(pos2(r.center().x, r.top() + 19.0), vec2(56.0, 28.0)), 14.0, th.sel);
+            }
+            let col = if on { th.text } else { th.sub };
+            ui::draw(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.top() + 19.0), vec2(20.0, 20.0)), ic, if on { th.accent } else { col });
+            ui.painter().text(pos2(r.center().x, r.top() + 44.0), Align2::CENTER_CENTER, i18n::tr(label), FontId::proportional(12.0), col);
+            if resp.clicked() {
+                #[cfg(target_os = "android")]
+                android::vibrate(10);
+                if id == 1 {
+                    self.nav_sheet = 0;
+                    self.sheet = if self.sheet.is_some() { None } else { Some(Vec::new()) };
+                } else {
+                    self.sheet = None;
+                    self.nav_sheet = if self.nav_sheet == id { 0 } else { id };
+                }
+            }
+        }
+        let _ = acts;
+    }
+
+    /// Handy: Aktionsblatt mit großen Zeilen (Langdruck in der Seitenleiste)
+    fn ui_list_sheet(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        let Some((title, items)) = self.list_sheet.take() else { return };
+        let th = self.th;
+        let screen = ctx.screen_rect();
+        let mut close = false;
+        let mut pick: Option<usize> = None;
+        egui::Area::new(Id::new("list_sheet_dim")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+            let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(110));
+            if resp.clicked() {
+                close = true;
+            }
+        });
+        let w = screen.width();
+        egui::Area::new(Id::new("list_sheet"))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_BOTTOM, [0.0, 0.0])
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(th.panel)
+                    .rounding(Rounding { nw: 22.0, ne: 22.0, sw: 0.0, se: 0.0 })
+                    .inner_margin(Margin { left: 14.0, right: 14.0, top: 10.0, bottom: 14.0 })
+                    .show(ui, |ui| {
+                        ui.set_width(w - 28.0);
+                        let (g, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+                        ui.painter().rect_filled(Rect::from_center_size(g.center(), vec2(36.0, 4.0)), 2.0, th.line);
+                        ui.add_space(4.0);
+                        ui.add(egui::Label::new(egui::RichText::new(&title).size(17.0).strong()).truncate());
+                        ui.add_space(8.0);
+                        for (k, (ic, label, _)) in items.iter().enumerate() {
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::click());
+                            if resp.is_pointer_button_down_on() {
+                                ui.painter().rect_filled(r, crate::ui::rad(12.0), th.hover);
+                            }
+                            ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), vec2(20.0, 20.0)), *ic, th.sub);
+                            ui::paint_text(ui, r.left() + 50.0, r.center().y, label, 15.0, th.text, r.width() - 60.0, false);
+                            if resp.clicked() {
+                                pick = Some(k);
+                            }
+                        }
+                    });
+            });
+        if let Some(k) = pick {
+            if let Some((_, _, a)) = items.into_iter().nth(k) {
+                acts.push(a);
+            }
+        } else if !close {
+            self.list_sheet = Some((title, items));
+        }
+    }
+
+    /// Handy: Blatt der unteren Leiste – KI, Werkzeuge oder Mehr als große Listenzeilen
+    fn ui_nav_sheet(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        if self.nav_sheet == 0 {
+            return;
+        }
+        let th = self.th;
+        let which = self.nav_sheet;
+        let screen = ctx.screen_rect();
+        let mut close = false;
+        egui::Area::new(Id::new("nav_sheet_dim")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+            let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(110));
+            if resp.clicked() {
+                close = true;
+            }
+        });
+        let cwd = self.pane().cwd.clone();
+        let keys = self.keymap.clone();
+        let backends = if self.st.ai_enabled { self.backends() } else { Vec::new() };
+        let show_hidden = self.st.show_hidden;
+        let title = match which {
+            2 => "KI",
+            3 => "Werkzeuge",
+            _ => "Mehr",
+        };
+        let n0 = acts.len();
+        let w = screen.width();
+        let max_h = screen.height() * 0.78;
+        egui::Area::new(Id::new("nav_sheet"))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_BOTTOM, [0.0, 0.0])
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(th.panel)
+                    .rounding(Rounding { nw: 22.0, ne: 22.0, sw: 0.0, se: 0.0 })
+                    .inner_margin(Margin { left: 14.0, right: 14.0, top: 10.0, bottom: 14.0 })
+                    .show(ui, |ui| {
+                        ui.set_width(w - 28.0);
+                        let (g, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+                        ui.painter().rect_filled(Rect::from_center_size(g.center(), vec2(36.0, 4.0)), 2.0, th.line);
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(i18n::tr(title)).size(17.0).strong());
+                        ui.add_space(6.0);
+                        // Höhe aus der Zahl der Zeilen (Menüzeilen auf dem Handy: 44 px)
+                        let rows = match which {
+                            2 => 5 + backends.len(),
+                            3 => 7,
+                            _ => 6,
+                        };
+                        let est = rows as f32 * 46.0 + 24.0;
+                        egui::ScrollArea::vertical().max_height(max_h - 60.0).min_scrolled_height(est.min(max_h - 60.0)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            match which {
+                                2 => ai_menu(ui, &cwd, &keys, &backends, acts),
+                                3 => {
+                                    tools_items(ui, acts);
+                                    ui::menu_sep(ui);
+                                    if ui::menu_entry(ui, Some(Ic::Search), "Überall suchen", "", true, false) {
+                                        acts.push(Act::PcSearch);
+                                    }
+                                    if ui::menu_entry(ui, Some(Ic::Select), "Nach Regeln auswählen …", "", true, false) {
+                                        acts.push(Act::SelectRules);
+                                    }
+                                }
+                                _ => {
+                                    if ui::menu_entry(ui, Some(Ic::Trash), "Papierkorb", "", true, false) {
+                                        acts.push(Act::ShowTrash);
+                                    }
+                                    if ui::menu_entry(ui, Some(Ic::Eye), "Versteckte Dateien", "", true, show_hidden) {
+                                        acts.push(Act::Cmd("view.hidden"));
+                                    }
+                                    if ui::menu_entry(ui, Some(Ic::Refresh), "Aktualisieren", "", true, false) {
+                                        acts.push(Act::Refresh);
+                                    }
+                                    if ui::menu_entry(ui, Some(Ic::Info), "Eigenschaften dieses Ordners", "", true, false) {
+                                        acts.push(Act::Props(cwd.clone()));
+                                    }
+                                    if ui::menu_entry(ui, Some(Ic::Copy), "Pfad kopieren", "", true, false) {
+                                        acts.push(Act::CopyText(cwd.display().to_string()));
+                                    }
+                                    ui::menu_sep(ui);
+                                    if ui::menu_entry(ui, Some(Ic::Gear), "Einstellungen", "", true, false) {
+                                        acts.push(Act::ShowSettings);
+                                    }
+                                }
+                            }
+                        });
+                    });
+            });
+        if acts.len() > n0 {
+            close = true;
+        }
+        if close {
+            self.nav_sheet = 0;
+        }
+    }
+
     // ── Kontextmenüs ──
     /// Handy: Aktionsfeld unten – große Kacheln für häufige Aktionen, darunter Listenzeilen (statt eines
     /// kleinen Kontextmenüs, das mit dem Finger schwer zu treffen ist)
@@ -9103,6 +9366,12 @@ impl App {
             if dir && can_paste {
                 rows.push((Ic::Paste, "Hier einfügen".into(), Some(Act::PasteInto(first.clone()))));
             }
+            if single && first.file_name().is_some_and(|n| {
+                let n = n.to_string_lossy().to_lowercase();
+                n.starts_with("foldex") && n.ends_with(".json")
+            }) {
+                rows.push((Ic::Download, "Einstellungen importieren".into(), Some(Act::ImportSettings(first.clone()))));
+            }
             if dir {
                 rows.push((Ic::Pin, "An Schnellzugriff anheften".into(), Some(Act::Pin(first.clone()))));
                 rows.push((Ic::Star, "Ordner-Icon ändern".into(), Some(Act::FolderIcon(first.clone()))));
@@ -9149,7 +9418,8 @@ impl App {
                         ui.add_space(4.0);
                         ui.add(egui::Label::new(egui::RichText::new(&name).size(17.0).strong()).truncate());
                         ui.add_space(10.0);
-                        egui::ScrollArea::vertical().max_height(max_h - 60.0).show(ui, |ui| {
+                        let est = (tiles.len().div_ceil(4) as f32) * 80.0 + rows.len() as f32 * 50.0 + 8.0;
+                        egui::ScrollArea::vertical().max_height(max_h - 60.0).min_scrolled_height(est.min(max_h - 60.0)).show(ui, |ui| {
                             // Kacheln, 4 je Zeile
                             let cols = 4usize;
                             let tw = (ui.available_width() - 6.0 * (cols as f32 - 1.0)) / cols as f32;
@@ -9160,7 +9430,7 @@ impl App {
                                         let enabled = act.is_some();
                                         let (r, resp) = ui.allocate_exact_size(vec2(tw, 74.0), if enabled { Sense::click() } else { Sense::hover() });
                                         let down = resp.is_pointer_button_down_on();
-                                        ui.painter().rect_filled(r, 16.0, if down { th.press } else { th.field });
+                                        ui.painter().rect_filled(r, crate::ui::rad(16.0), if down { th.press } else { th.field });
                                         let col = if enabled { th.text } else { th.sub.gamma_multiply(0.5) };
                                         ui::draw(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.top() + 27.0), vec2(22.0, 22.0)), *ic, if enabled { th.accent } else { col });
                                         ui.painter().text(pos2(r.center().x, r.bottom() - 15.0), Align2::CENTER_CENTER, crate::i18n::tr(label), FontId::proportional(12.5), col);
@@ -9177,7 +9447,7 @@ impl App {
                             for (k, (ic, label, act)) in rows.iter().enumerate() {
                                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::click());
                                 if resp.is_pointer_button_down_on() {
-                                    ui.painter().rect_filled(r, 12.0, th.hover);
+                                    ui.painter().rect_filled(r, crate::ui::rad(12.0), th.hover);
                                 }
                                 ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), vec2(20.0, 20.0)), *ic, th.sub);
                                 ui::paint_text(ui, r.left() + 50.0, r.center().y, label, 15.0, th.text, r.width() - 60.0, false);
@@ -9217,7 +9487,7 @@ impl App {
     /// Zurück-Taste (Android): oberstes Menü/Fenster schließen, sonst zurück bzw. eine Ebene nach oben;
     /// ganz oben (interner Speicher) geht die App wie andere Apps in den Hintergrund
     fn back_key(&mut self, ctx: &egui::Context) {
-        if self.sheet.take().is_some() {
+        if self.sheet.take().is_some() || std::mem::take(&mut self.nav_sheet) != 0 || self.list_sheet.take().is_some() {
             return;
         }
         if self.menu_seen + 1 >= ctx.cumulative_pass_nr() {
@@ -9357,7 +9627,7 @@ impl App {
                 .show(ctx, |ui| {
                     ui.label(egui::RichText::new(if d.ok { format!("Fertig nach {:.1} s", d.secs) } else { "Der Befehl ist fehlgeschlagen".to_string() }).size(12.5).color(if d.ok { th.sub } else { th.danger }));
                     ui.add_space(6.0);
-                    egui::Frame::none().fill(th.field).rounding(Rounding::same(8.0)).inner_margin(Margin::same(10.0)).show(ui, |ui| {
+                    egui::Frame::none().fill(th.field).rounding(Rounding::same(crate::ui::rad(8.0))).inner_margin(Margin::same(10.0)).show(ui, |ui| {
                         egui::ScrollArea::both().max_height(ui.available_height() - 50.0).auto_shrink([false, true]).show(ui, |ui| {
                             let t = if d.text.is_empty() { "(keine Ausgabe)" } else { d.text.as_str() };
                             ui.add(egui::Label::new(egui::RichText::new(t).monospace().size(12.5)).selectable(true));
@@ -9887,7 +10157,7 @@ impl App {
                     let head = Rect::from_min_size(pr.min, vec2(pr.width(), 30.0));
                     ui.painter().rect_filled(head, 0.0, th.panel);
                     ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, th.line));
-                    ui.painter().text(pos2(head.left() + 12.0, head.center().y), Align2::LEFT_CENTER, "Vorschau", FontId::proportional(12.5), th.sub);
+                    ui.painter().text(pos2(head.left() + 12.0, head.center().y), Align2::LEFT_CENTER, i18n::tr("Vorschau"), FontId::proportional(12.5), th.sub);
                     let close = Rect::from_center_size(pos2(head.right() - 16.0, head.center().y), vec2(24.0, 22.0));
                     if ui::tool_btn_at(ui, &th, close, Id::new(("pvclose", tid, pi)), Ic::Close, &format!("Vorschau dieser Kachel schließen ({})", self.keymap.label(crate::i18n::tr("view.preview"))), false).clicked() {
                         pn.preview_on = false;
@@ -9897,7 +10167,7 @@ impl App {
                         let resp = ui.interact(r, Id::new(("pvside", tid, pi, k)), Sense::click());
                         let on = s == side;
                         if on || resp.hovered() {
-                            ui.painter().rect_filled(r, 5.0, if on { th.sel } else { th.hover });
+                            ui.painter().rect_filled(r, crate::ui::rad(5.0), if on { th.sel } else { th.hover });
                         }
                         paint_side_icon(ui.painter(), r.center(), s, if on { th.accent } else { th.sub });
                         if resp.on_hover_text(format!("Vorschau {}", s.label())).clicked() {
@@ -9958,7 +10228,7 @@ impl App {
         };
         let drag_target = own_drag.is_none() && self.tab_drag.is_some() && self.merge_target_last == Some(pi);
         if drag_target {
-            ui.painter().rect_stroke(strip.shrink(1.0), 8.0, Stroke::new(1.5, th.accent));
+            ui.painter().rect_stroke(strip.shrink(1.0), crate::ui::rad(8.0), Stroke::new(1.5, th.accent));
         }
         if let Some((from, pos)) = own_drag {
             // Zielposition: Anzahl der übrigen Tabs, deren Mitte links vom Zeiger liegt
@@ -9977,7 +10247,7 @@ impl App {
             }
             self.sub_reorder = Some((pi, to));
             let m = Rect::from_center_size(pos2(mark, strip.center().y + 2.0), vec2(3.0, strip.height() - 12.0));
-            ui.painter().rect_filled(m, 1.5, th.accent);
+            ui.painter().rect_filled(m, crate::ui::rad(1.5), th.accent);
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         let mut x = strip.left() + 6.0 - scroll;
@@ -10031,7 +10301,7 @@ impl App {
             let cresp = ui.interact(clipped(cr.expand(ui::TOUCH)), resp.id.with("x"), Sense::click()).on_hover_text(crate::i18n::tr("Tab schließen"));
             if show_x {
                 if cresp.hovered() {
-                    ui.painter().rect_filled(cr, 4.0, th.hover);
+                    ui.painter().rect_filled(cr, crate::ui::rad(4.0), th.hover);
                 }
                 ui::draw(ui.painter(), cr.shrink(5.0), Ic::Close, if cresp.hovered() { th.text } else { th.sub });
             }
@@ -10159,7 +10429,7 @@ impl App {
             });
             if multi {
                 let on = *pi == active;
-                ui.painter().rect_stroke(*r, 8.0, Stroke::new(1.0, if on { th.accent.gamma_multiply(0.7) } else { th.line }));
+                ui.painter().rect_stroke(*r, crate::ui::rad(8.0), Stroke::new(1.0, if on { th.accent.gamma_multiply(0.7) } else { th.line }));
             }
         }
         let tid = self.tabs[ti].id;
@@ -10172,7 +10442,7 @@ impl App {
             let k = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() || resp.dragged(), self.at(0.12));
             if k > 0.0 {
                 let line = if horiz { Rect::from_center_size(h.hit.center(), vec2(3.0, h.hit.height() - 24.0)) } else { Rect::from_center_size(h.hit.center(), vec2(h.hit.width() - 24.0, 3.0)) };
-                ui.painter().rect_filled(line, 2.0, th.accent.gamma_multiply(k));
+                ui.painter().rect_filled(line, crate::ui::rad(2.0), th.accent.gamma_multiply(k));
             }
             if resp.dragged() {
                 if let Some(p) = ui.input(|i| i.pointer.latest_pos()) {
@@ -10213,8 +10483,15 @@ impl App {
         };
         // Android: kein Terminal, keine KI-Agenten, kein Git, kein Dual-Panel
         // KI bleibt: das Menü zeigt auf dem Handy nur, was dort läuft (eigene Modelle, Chat)
-        const NOT_ON_ANDROID: [&str; 3] = ["terminal", "git", "split"];
-        let visible: Vec<String> = st.quickbar.iter().filter(|q| q.1 && !(cfg!(target_os = "android") && NOT_ON_ANDROID.contains(&q.0.as_str()))).map(|q| q.0.clone()).collect();
+        // Handy: nur Neu, Sortieren, Ansicht, Auswahl – Einfügen/Rückgängig nur, wenn es etwas gibt;
+        // KI, Werkzeuge und alles Weitere liegen in der Leiste unten
+        const ON_ANDROID: [&str; 7] = ["new", "sort", "view", "select", "filter", "paste", "undo"];
+        let phone_ok = |id: &str| match id {
+            "paste" => can_paste,
+            "undo" => undo.is_some(),
+            _ => ON_ANDROID.contains(&id) || id.starts_with("sep"),
+        };
+        let visible: Vec<String> = st.quickbar.iter().filter(|q| q.1 && (!cfg!(target_os = "android") || phone_ok(&q.0))).map(|q| q.0.clone()).collect();
         egui::ScrollArea::horizontal()
             .id_salt("cmdbar")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -10760,7 +11037,7 @@ impl App {
         if let Some(gs) = self.git_st.as_ref().and_then(|g| g.mark_for(&full)) {
             let c = gitui::status_color(gs, &th);
             let b = Rect::from_center_size(ir.right_bottom() - vec2(1.0, 2.0), vec2(11.0, 11.0));
-            ui.painter().rect_filled(b, 3.0, th.bg);
+            ui.painter().rect_filled(b, crate::ui::rad(3.0), th.bg);
             ui.painter().text(b.center(), Align2::CENTER_CENTER, gs.letter(), FontId::proportional(9.5), c);
         }
         let editing = pn.rename.as_ref().is_some_and(|r| r.orig == name);
@@ -10866,7 +11143,8 @@ impl App {
         // Doppeltippen öffnet die Vorschau, langes Drücken das Aktionsfeld
         if resp.double_clicked() || (cfg!(target_os = "android") && dir && resp.clicked() && pn.rename.is_none()) {
             let p = pn.cwd.join(&name);
-            acts.push(if dir { Act::Go(p) } else { Act::OpenFile(p) });
+            // Archive (ZIP, 7z, RAR …): Doppelklick entpackt in einen Ordner mit dem Namen des Archivs
+            acts.push(if dir { Act::Go(p) } else if extract::extract_on_open(&name) { Act::Extract(vec![p], true) } else { Act::OpenFile(p) });
         }
         if resp.middle_clicked() {
             acts.push(Act::TabOpen(pn.cwd.join(&name)));
@@ -10995,9 +11273,9 @@ impl App {
                     let inner = rect.shrink2(vec2(4.0, 1.0));
                     let selected = sv.sel.contains(&path);
                     if selected {
-                        ui.painter().rect_filled(inner, 5.0, th.sel);
+                        ui.painter().rect_filled(inner, crate::ui::rad(5.0), th.sel);
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(inner, 5.0, th.hover);
+                        ui.painter().rect_filled(inner, crate::ui::rad(5.0), th.hover);
                     }
                     let ir = Rect::from_min_size(
                         pos2(rect.left() + 14.0, rect.center().y - ICON / 2.0),
@@ -11105,6 +11383,8 @@ impl App {
                     if resp.double_clicked() {
                         acts.push(if dir {
                             Act::Go(path.clone())
+                        } else if extract::extract_on_open(&name) {
+                            Act::Extract(vec![path.clone()], true)
                         } else {
                             Act::OpenFile(path.clone())
                         });
@@ -11494,119 +11774,194 @@ impl App {
         let mut restore = false;
         let mut purge_sel = false;
         let mut purge_all = false;
-        {
-            {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(10.0);
-                    let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Papierkorb leeren")).color(Color32::WHITE))
-                        .fill(Color32::from_rgb(196, 62, 54));
-                    if ui.add_enabled(!tw.rows.is_empty(), b).clicked() {
+        let phone = narrow(ui.ctx());
+        let total: u64 = tw.rows.iter().filter_map(|r| r.size).sum();
+        let n = tw.rows.len();
+        let danger = th.danger;
+        // ── Kopf: Titel, Anzahl und Größe; Aktionen rechts ──
+        egui::Frame::none().inner_margin(Margin { left: 18.0, right: 14.0, top: 14.0, bottom: 10.0 }).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new(crate::i18n::tr("Papierkorb")).size(20.0).strong());
+                    let sub = if n == 0 {
+                        i18n::pick("Leer", "Empty").to_string()
+                    } else if i18n::english() {
+                        format!("{n} items · {}", human(total))
+                    } else {
+                        format!("{n} Elemente · {}", human(total))
+                    };
+                    ui.label(egui::RichText::new(sub).size(12.5).color(th.sub));
+                });
+                let h = if phone { 40.0 } else { 30.0 };
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let empty = egui::Button::new(egui::RichText::new(crate::i18n::tr("Papierkorb leeren")).color(Color32::WHITE)).fill(danger).min_size(vec2(0.0, h));
+                    if ui.add_enabled(n > 0 && tw.ask.is_none(), empty).clicked() {
                         tw.ask = Some(TrashAsk::Empty);
                     }
-                    if ui.add_enabled(!tw.sel.is_empty(), egui::Button::new(crate::i18n::tr("Wiederherstellen"))).clicked() {
-                        restore = true;
+                    if !tw.sel.is_empty() {
+                        if ui.add(egui::Button::new(crate::i18n::tr("Endgültig löschen")).min_size(vec2(0.0, h))).clicked() {
+                            tw.ask = Some(TrashAsk::DeleteSel);
+                        }
+                        if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Wiederherstellen")).color(th.on_accent())).fill(th.accent).min_size(vec2(0.0, h))).clicked() {
+                            restore = true;
+                        }
                     }
-                    if ui.add_enabled(!tw.sel.is_empty(), egui::Button::new(crate::i18n::tr("Endgültig löschen"))).clicked() {
-                        tw.ask = Some(TrashAsk::DeleteSel);
-                    }
-                    if ui.button(crate::i18n::tr("Aktualisieren")).clicked() {
+                    if ui::tool_btn(ui, &th, Ic::Refresh, "Aktualisieren", true, false).clicked() {
                         reload = true;
                     }
-                    let total: u64 = tw.rows.iter().filter_map(|r| r.size).sum();
-                    ui.label(
-                        egui::RichText::new(format!("{} Elemente  •  {}", tw.rows.len(), human(total)))
-                            .size(12.5)
-                            .color(th.sub),
-                    );
                 });
-                match tw.ask {
-                    Some(TrashAsk::DeleteSel) | Some(TrashAsk::Empty) => {
-                        let all = matches!(tw.ask, Some(TrashAsk::Empty));
-                        ui.horizontal(|ui| {
-                            ui.colored_label(
-                                Color32::from_rgb(220, 90, 80),
-                                if all {
-                                    "Alle Elemente endgültig löschen? Das ist nicht rückgängig zu machen."
-                                } else {
-                                    "Ausgewählte Elemente endgültig löschen? Das ist nicht rückgängig zu machen."
-                                },
-                            );
-                            if ui.button(crate::i18n::tr("Ja, löschen")).clicked() {
-                                if all {
-                                    purge_all = true;
-                                } else {
-                                    purge_sel = true;
-                                }
-                                tw.ask = None;
-                            }
-                            if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
-                                tw.ask = None;
-                            }
-                        });
-                    }
-                    None => {}
-                }
-                ui.separator();
-                if let Some(e) = &tw.err {
-                    ui.colored_label(Color32::from_rgb(220, 90, 80), e);
-                } else if tw.rx.is_some() {
+            });
+        });
+        // ── Bestätigung: eigene Karte mit klarer Folge ──
+        if let Some(ask) = tw.ask {
+            let all = matches!(ask, TrashAsk::Empty);
+            let (cnt, size) = if all { (n, total) } else { (tw.sel.len(), tw.sel.iter().filter_map(|&k| tw.rows.get(k).and_then(|r| r.size)).sum()) };
+            egui::Frame::none()
+                .fill(danger.gamma_multiply(0.12))
+                .stroke(Stroke::new(1.0, danger.gamma_multiply(0.5)))
+                .rounding(crate::ui::rad(10.0))
+                .inner_margin(Margin::same(12.0))
+                .outer_margin(Margin { left: 14.0, right: 14.0, top: 0.0, bottom: 10.0 })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let q = if i18n::english() {
+                        format!("Permanently delete {cnt} item(s) ({})?", human(size))
+                    } else {
+                        format!("{cnt} Element(e) ({}) endgültig löschen?", human(size))
+                    };
+                    ui.label(egui::RichText::new(q).size(14.5).strong());
+                    ui.label(egui::RichText::new(crate::i18n::tr("Das lässt sich nicht rückgängig machen.")).size(12.5).color(th.sub));
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(crate::i18n::tr("Wird geladen …"));
-                    });
-                } else if tw.rows.is_empty() {
-                    ui.label(crate::i18n::tr("Der Papierkorb ist leer."));
-                }
-                let n = tw.rows.len();
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 24.0, n, |ui, range| {
-                    for i in range {
-                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
-                        let sel = tw.sel.contains(&i);
-                        if sel {
-                            ui.painter().rect_filled(rect, 4.0, th.sel);
-                        } else if resp.hovered() {
-                            ui.painter().rect_filled(rect, 4.0, th.hover);
-                        }
-                        let r = &tw.rows[i];
-                        let p = ui.painter().with_clip_rect(rect);
-                        let f = FontId::proportional(13.5);
-                        let w = rect.width();
-                        p.with_clip_rect(Rect::from_min_max(rect.min, pos2(rect.left() + w * 0.34, rect.bottom())))
-                            .text(pos2(rect.left() + 8.0, rect.center().y), Align2::LEFT_CENTER, &r.name, f.clone(), th.text);
-                        p.with_clip_rect(Rect::from_min_max(pos2(rect.left() + w * 0.35, rect.top()), pos2(rect.left() + w * 0.72, rect.bottom())))
-                            .text(pos2(rect.left() + w * 0.35, rect.center().y), Align2::LEFT_CENTER, r.parent.display().to_string(), f.clone(), th.sub);
-                        p.text(
-                            pos2(rect.left() + w * 0.73, rect.center().y),
-                            Align2::LEFT_CENTER,
-                            fmt_time(r.deleted.saturating_mul(1_000_000_000)),
-                            f.clone(),
-                            th.sub,
-                        );
-                        if let (Some(s), false) = (r.size, r.dir) {
-                            p.text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, human(s), f, th.sub);
-                        }
-                        if resp.clicked() {
-                            let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
-                            if shift && tw.anchor.is_some() {
-                                let a = tw.anchor.unwrap();
-                                tw.sel.clear();
-                                for k in a.min(i)..=a.max(i) {
-                                    tw.sel.insert(k);
-                                }
-                            } else if ctrl {
-                                if !tw.sel.remove(&i) {
-                                    tw.sel.insert(i);
-                                }
-                                tw.anchor = Some(i);
+                        let h = if phone { 40.0 } else { 30.0 };
+                        if ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr("Endgültig löschen")).color(Color32::WHITE)).fill(danger).min_size(vec2(0.0, h))).clicked() {
+                            if all {
+                                purge_all = true;
                             } else {
-                                tw.sel.clear();
-                                tw.sel.insert(i);
-                                tw.anchor = Some(i);
+                                purge_sel = true;
                             }
+                            tw.ask = None;
+                        }
+                        if ui.add(egui::Button::new(crate::i18n::tr("Abbrechen")).min_size(vec2(0.0, h))).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                            tw.ask = None;
+                        }
+                    });
+                });
+        }
+        if let Some(e) = &tw.err {
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.colored_label(danger, e);
+            });
+        } else if tw.rx.is_some() {
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.spinner();
+                ui.label(crate::i18n::tr("Wird geladen …"));
+            });
+        } else if n == 0 {
+            // leerer Zustand: ruhig und mittig
+            let avail = ui.available_rect_before_wrap();
+            let c = pos2(avail.center().x, avail.top() + (avail.height() * 0.35).clamp(80.0, 240.0));
+            ui::draw(ui.painter(), Rect::from_center_size(c, vec2(44.0, 44.0)), Ic::Trash, th.sub.gamma_multiply(0.6));
+            ui.painter().text(c + vec2(0.0, 44.0), Align2::CENTER_CENTER, crate::i18n::tr("Der Papierkorb ist leer."), FontId::proportional(15.0), th.text);
+            ui.painter().text(c + vec2(0.0, 68.0), Align2::CENTER_CENTER, crate::i18n::tr("Gelöschte Dateien landen hier und lassen sich wiederherstellen."), FontId::proportional(12.5), th.sub);
+        }
+        if n > 0 {
+            // ── Spaltenköpfe (am Handy nur Name) ──
+            let w = ui.available_width();
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
+            let f = FontId::proportional(12.0);
+            let x_name = hr.left() + 46.0;
+            let x_from = hr.left() + w * 0.38;
+            let x_when = hr.left() + w * 0.70;
+            ui.painter().text(pos2(x_name, hr.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Name"), f.clone(), th.sub);
+            if !phone {
+                ui.painter().text(pos2(x_from, hr.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Ursprünglicher Ort"), f.clone(), th.sub);
+                ui.painter().text(pos2(x_when, hr.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Gelöscht am"), f.clone(), th.sub);
+                ui.painter().text(pos2(hr.right() - 18.0, hr.center().y), Align2::RIGHT_CENTER, crate::i18n::tr("Größe"), f, th.sub);
+            }
+            ui.painter().line_segment([hr.left_bottom() + vec2(12.0, 0.0), hr.right_bottom() - vec2(12.0, 0.0)], Stroke::new(1.0, th.line));
+            let rh = if phone { 56.0 } else { row_h().max(28.0) };
+            let mut menu_act: Option<(usize, bool)> = None;
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, rh, n, |ui, range| {
+                for i in range {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), rh), Sense::click());
+                    let sel = tw.sel.contains(&i);
+                    let inner = rect.shrink2(vec2(8.0, 1.0));
+                    if sel {
+                        ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.sel);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(inner, crate::ui::rad(6.0), th.hover);
+                    }
+                    let r = &tw.rows[i];
+                    let ir = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(20.0, 20.0));
+                    let eb = ext_buf(&r.name);
+                    self.icons.paint(ui.painter(), ir, if r.dir { IconKind::Dir } else { IconKind::File }, &r.name, eb.as_str(), false, PathBuf::new);
+                    let p = ui.painter().with_clip_rect(rect);
+                    let fnt = FontId::proportional(13.5);
+                    if phone {
+                        // Handy: Name oben, darunter Ort und Größe
+                        p.with_clip_rect(Rect::from_min_max(rect.min, pos2(rect.right() - 10.0, rect.bottom())))
+                            .text(pos2(x_name, rect.center().y - 9.0), Align2::LEFT_CENTER, &r.name, FontId::proportional(15.0), th.text);
+                        let sub = match (r.size, r.dir) {
+                            (Some(s), false) => format!("{} · {}", human(s), r.parent.display()),
+                            _ => r.parent.display().to_string(),
+                        };
+                        p.with_clip_rect(Rect::from_min_max(rect.min, pos2(rect.right() - 10.0, rect.bottom())))
+                            .text(pos2(x_name, rect.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.5), th.sub);
+                    } else {
+                        p.with_clip_rect(Rect::from_min_max(rect.min, pos2(x_from - 10.0, rect.bottom())))
+                            .text(pos2(x_name, rect.center().y), Align2::LEFT_CENTER, &r.name, fnt.clone(), th.text);
+                        p.with_clip_rect(Rect::from_min_max(pos2(x_from, rect.top()), pos2(x_when - 10.0, rect.bottom())))
+                            .text(pos2(x_from, rect.center().y), Align2::LEFT_CENTER, r.parent.display().to_string(), fnt.clone(), th.sub);
+                        p.text(pos2(x_when, rect.center().y), Align2::LEFT_CENTER, fmt_time(r.deleted.saturating_mul(1_000_000_000)), fnt.clone(), th.sub);
+                        if let (Some(s), false) = (r.size, r.dir) {
+                            p.text(pos2(rect.right() - 18.0, rect.center().y), Align2::RIGHT_CENTER, human(s), fnt, th.sub);
                         }
                     }
-                });
+                    let pick = |tw: &mut TrashWin, i: usize, shift: bool, ctrl: bool| {
+                        if shift && tw.anchor.is_some() {
+                            let a = tw.anchor.unwrap();
+                            tw.sel.clear();
+                            for k in a.min(i)..=a.max(i) {
+                                tw.sel.insert(k);
+                            }
+                        } else if ctrl {
+                            if !tw.sel.remove(&i) {
+                                tw.sel.insert(i);
+                            }
+                            tw.anchor = Some(i);
+                        } else {
+                            tw.sel.clear();
+                            tw.sel.insert(i);
+                            tw.anchor = Some(i);
+                        }
+                    };
+                    if resp.clicked() {
+                        let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
+                        // Handy: Tippen schaltet die Auswahl um (mehrere Einträge ohne Strg)
+                        pick(&mut tw, i, shift, ctrl || phone);
+                    }
+                    if resp.secondary_clicked() && !sel {
+                        pick(&mut tw, i, false, false);
+                    }
+                    resp.context_menu(|ui| {
+                        if ui::menu_entry(ui, Some(Ic::Undo), "Wiederherstellen", "", true, false) {
+                            menu_act = Some((i, true));
+                            ui.close_menu();
+                        }
+                        if ui::menu_entry(ui, Some(Ic::Trash), "Endgültig löschen", "", true, false) {
+                            menu_act = Some((i, false));
+                            ui.close_menu();
+                        }
+                    });
+                }
+            });
+            match menu_act {
+                Some((_, true)) => restore = true,
+                Some((_, false)) => tw.ask = Some(TrashAsk::DeleteSel),
+                None => {}
             }
         }
         if restore || purge_sel || purge_all {
@@ -11627,6 +11982,11 @@ impl App {
                         format!("{ok} Element(e) wiederhergestellt")
                     } else {
                         format!("{ok} wiederhergestellt – {}", errs.join("; "))
+                    }
+                } else if purge_all {
+                    match trashx::empty_all(&refs) {
+                        Ok(_) => format!("{} Element(e) endgültig gelöscht", refs.len()),
+                        Err(e) => format!("Löschen fehlgeschlagen: {e}"),
                     }
                 } else {
                     match trashx::purge(&refs) {
@@ -11655,6 +12015,7 @@ impl App {
         if st.sys_icons != self.st.sys_icons {
             self.icons.set_system(st.sys_icons, &ctx);
         }
+        self.icons.thumbs = st.img_thumbs;
         if st.theme != self.st.theme {
             theme_pref(&ctx, st.theme);
         }
@@ -11721,7 +12082,7 @@ impl App {
         }
         let frame = egui::Frame::window(&ctx.style())
             .fill(th.panel)
-            .rounding(Rounding::same(12.0))
+            .rounding(Rounding::same(crate::ui::rad(12.0)))
             .stroke(Stroke::new(1.0, th.line))
             .inner_margin(Margin::same(if phone { 14.0 } else { 18.0 }))
             .shadow(egui::epaint::Shadow { offset: vec2(0.0, 8.0), blur: 28.0, spread: 0.0, color: Color32::from_black_alpha(90) });
@@ -11731,7 +12092,7 @@ impl App {
             if ui.is_rect_visible(r) {
                 let hov = resp.hovered();
                 if sel || hov {
-                    ui.painter().rect(r, 10.0, if sel { th.sel } else { th.hover }, Stroke::new(if sel { 1.5 } else { 0.0 }, th.accent));
+                    ui.painter().rect(r, crate::ui::rad(10.0), if sel { th.sel } else { th.hover }, Stroke::new(if sel { 1.5 } else { 0.0 }, th.accent));
                 }
                 let ir = Rect::from_center_size(r.center() - vec2(0.0, 9.0), vec2(38.0, 38.0));
                 icons.paint_spec(ui.painter(), ir, spec);
@@ -11751,7 +12112,7 @@ impl App {
                 // Kopf: aktuelles Symbol, Titel, Ordnername, Schließen
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
-                    ui.painter().rect_filled(r, 12.0, th.field);
+                    ui.painter().rect_filled(r, crate::ui::rad(12.0), th.field);
                     let ir = r.shrink(8.0);
                     match &cur {
                         Some(spec) => {
@@ -11775,7 +12136,7 @@ impl App {
                 // Suche und Aktionen
                 ui.horizontal_wrapped(|ui| {
                     let bw = if phone { 0.0 } else { 272.0 };
-                    egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(8.0)).inner_margin(Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
+                    egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(8.0))).inner_margin(Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                             ui::draw(ui.painter(), ir, Ic::Search, th.sub);
@@ -11810,7 +12171,7 @@ impl App {
                     g.as_ref().map(|x| x.1.clone()).unwrap_or_default()
                 };
                 if !sug.is_empty() && query.is_empty() {
-                    egui::Frame::none().fill(th.field).rounding(Rounding::same(10.0)).inner_margin(Margin::same(8.0)).show(ui, |ui| {
+                    egui::Frame::none().fill(th.field).rounding(Rounding::same(crate::ui::rad(10.0))).inner_margin(Margin::same(8.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
@@ -11838,7 +12199,7 @@ impl App {
                         let b = egui::Button::new(egui::RichText::new(i18n::tr(l)).size(if phone { 14.0 } else { 12.5 }).color(if on { if th.dark { th.bg } else { Color32::WHITE } } else { th.text }))
                             .fill(if on { th.accent } else { th.field })
                             .stroke(Stroke::new(1.0, if on { th.accent } else { th.line }))
-                            .rounding(Rounding::same(14.0))
+                            .rounding(Rounding::same(crate::ui::rad(14.0)))
                             .min_size(vec2(0.0, 28.0));
                         if ui.add(b).clicked() {
                             *group = k;
@@ -11855,7 +12216,7 @@ impl App {
                             let (r, resp) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::click());
                             let sel = cur.as_ref() == Some(&spec);
                             if sel || resp.hovered() {
-                                ui.painter().rect(r, 10.0, if sel { th.sel } else { th.hover }, Stroke::new(if sel { 1.5 } else { 0.0 }, th.accent));
+                                ui.painter().rect(r, crate::ui::rad(10.0), if sel { th.sel } else { th.hover }, Stroke::new(if sel { 1.5 } else { 0.0 }, th.accent));
                             }
                             icons::paint_folder_color(ui.painter(), Rect::from_center_size(r.center(), vec2(42.0, 42.0)), *c);
                             if resp.on_hover_text(format!("#{c:06X}")).clicked() {
@@ -11924,7 +12285,7 @@ impl App {
         let sel_id = self.theme_sel.clone().unwrap_or_else(|| active_id.clone());
         let frame = egui::Frame::window(&ctx.style())
             .fill(th.panel)
-            .rounding(Rounding::same(6.0))
+            .rounding(Rounding::same(crate::ui::rad(6.0)))
             .stroke(Stroke::new(1.0, th.line))
             .inner_margin(Margin::same(18.0))
             .shadow(egui::epaint::Shadow {
@@ -11956,7 +12317,7 @@ impl App {
                     let ver = egui::Button::new(egui::RichText::new(format!("Foldex {}", update::current())).size(12.0).color(th.sub))
                         .fill(th.field)
                         .stroke(Stroke::new(1.0, th.line))
-                        .rounding(Rounding::same(10.0));
+                        .rounding(Rounding::same(crate::ui::rad(10.0)));
                     if ui.add(ver).on_hover_text(crate::i18n::tr("Installierte Version – Klick zeigt die Updates")).clicked() {
                         self.settings_page = "Updates".into();
                     }
@@ -11978,10 +12339,10 @@ impl App {
                         for (name, ic, desc) in &pages {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
                             if resp.hovered() || resp.is_pointer_button_down_on() {
-                                ui.painter().rect_filled(r, 12.0, th.hover);
+                                ui.painter().rect_filled(r, crate::ui::rad(12.0), th.hover);
                             }
                             let ic_r = Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(38.0, 38.0));
-                            ui.painter().rect_filled(ic_r, 12.0, th.accent.gamma_multiply(0.16));
+                            ui.painter().rect_filled(ic_r, crate::ui::rad(12.0), th.accent.gamma_multiply(0.16));
                             ui::draw(ui.painter(), ic_r.shrink(10.0), *ic, th.accent);
                             let tx = ic_r.right() + 14.0;
                             let tw = r.right() - tx - 30.0;
@@ -12017,7 +12378,7 @@ impl App {
                             let (r, resp) = ui.allocate_exact_size(vec2(nav_w - 8.0, 32.0), Sense::click());
                             let on = page == *name;
                             if on || resp.hovered() {
-                                ui.painter().rect_filled(r, 6.0, if on { th.sel } else { th.hover });
+                                ui.painter().rect_filled(r, crate::ui::rad(6.0), if on { th.sel } else { th.hover });
                             }
                             if on {
                                 ui.painter().rect_filled(Rect::from_min_size(r.min + vec2(0.0, 8.0), vec2(3.0, 16.0)), 1.5, th.accent);
@@ -12040,7 +12401,7 @@ impl App {
                     ui.label(egui::RichText::new(i18n::tr(desc)).size(12.0).color(th.sub));
                     ui.add_space(6.0);
                     ui.ctx().data_mut(|d| d.insert_temp(Id::new("fc_settings_page"), page.clone()));
-                let mut sa = egui::ScrollArea::vertical().id_salt(("settings_page", page.clone())).max_height(body_h - 52.0).auto_shrink([false, false]);
+                let mut sa = egui::ScrollArea::vertical().id_salt(("settings_page", page.clone())).max_height(ui.available_height().max(80.0)).auto_shrink([false, false]);
                 // nur für Bildschirmfotos (FOLDEX_SHOT): an eine Stelle scrollen
                 if let Some(y) = std::env::var("FOLDEX_SHOT_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
                     sa = sa.vertical_scroll_offset(y);
@@ -12218,9 +12579,12 @@ impl App {
                                 }
                             },
                         );
+                        setting_row(ui, th, "Bildvorschau statt Symbol", "Bilder zeigen in der Dateiliste ihren Inhalt", |ui| {
+                            toggle_switch(ui, th, at, &mut st.img_thumbs);
+                        });
                         // Vorschau
                         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
-                        ui.painter().rect_filled(rect, 3.0, th.bg);
+                        ui.painter().rect_filled(rect, crate::ui::rad(3.0), th.bg);
                         let samples: [(&str, &str, bool); 8] = [
                             ("Ordner", "", true),
                             ("main.rs", "rs", false),
@@ -12255,7 +12619,7 @@ impl App {
                                 let on = st.preview_open.contains(key);
                                 let b = egui::Button::new(egui::RichText::new(name).color(if on { Color32::WHITE } else { th.text }))
                                     .fill(if on { th.accent } else { th.field })
-                                    .rounding(14.0)
+                                    .rounding(crate::ui::rad(14.0))
                                     .min_size(vec2(0.0, if cfg!(target_os = "android") { 38.0 } else { 28.0 }));
                                 if ui.add(b).clicked() {
                                     if on {
@@ -12284,9 +12648,11 @@ impl App {
                         setting_row(ui, th, "Fenster wiederherstellen", "Beim Start die zuletzt offenen Fenster mit Tabs, Kachel-Aufteilung und Vorschau wieder öffnen", |ui| {
                             toggle_switch(ui, th, at, &mut st.restore_session);
                         });
-                        setting_row(ui, th, "Vorschau", "Vorschau für neue Kacheln einschalten – jede Kachel hat ihre eigene (Alt+P, Lage und Größe in der Kopfzeile der Vorschau)", |ui| {
-                            toggle_switch(ui, th, at, &mut st.show_preview);
-                        });
+                        if !cfg!(target_os = "android") {
+                            setting_row(ui, th, "Vorschau", "Vorschau für neue Kacheln einschalten – jede Kachel hat ihre eigene (Alt+P, Lage und Größe in der Kopfzeile der Vorschau)", |ui| {
+                                toggle_switch(ui, th, at, &mut st.show_preview);
+                            });
+                        }
                     });
                     settings_card(ui, th, "Suche", |ui| {
                         setting_row(ui, th, "Index beim Start", "Suchindex aller Laufwerke automatisch aktualisieren", |ui| {
@@ -12426,7 +12792,7 @@ impl App {
                         });
                         for d in agents::AGENTS {
                             let found = self.agents.iter().find(|a| a.0 == d.key).cloned();
-                            egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(8.0)).inner_margin(Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
+                            egui::Frame::none().fill(th.bg).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(8.0))).inner_margin(Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
                                     let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
@@ -12504,7 +12870,7 @@ impl App {
                             egui::Frame::none()
                                 .fill(th.bg)
                                 .stroke(Stroke::new(1.0, if open { th.accent.gamma_multiply(0.6) } else { th.line }))
-                                .rounding(Rounding::same(8.0))
+                                .rounding(Rounding::same(crate::ui::rad(8.0)))
                                 .inner_margin(Margin::symmetric(12.0, 8.0))
                                 .outer_margin(Margin::symmetric(0.0, 3.0))
                                 .show(ui, |ui| {
@@ -12763,9 +13129,9 @@ impl App {
                             let resp = ui.interact(grab, ui.id().with(("qb", i)), Sense::drag());
                             let dragging = self.qb_drag == Some(i);
                             if dragging {
-                                ui.painter().rect_filled(row, 6.0, th.sel);
+                                ui.painter().rect_filled(row, crate::ui::rad(6.0), th.sel);
                             } else if resp.hovered() {
-                                ui.painter().rect_filled(row, 6.0, th.hover);
+                                ui.painter().rect_filled(row, crate::ui::rad(6.0), th.hover);
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                             }
                             // Griff
@@ -13241,7 +13607,7 @@ impl App {
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(screen.center().x - w / 2.0, screen.top() + 60.0))
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).fill(th.panel).rounding(Rounding::same(10.0)).inner_margin(Margin::same(8.0)).show(ui, |ui| {
+                egui::Frame::popup(ui.style()).fill(th.panel).rounding(Rounding::same(crate::ui::rad(10.0))).inner_margin(Margin::same(8.0)).show(ui, |ui| {
                     ui.set_width(w);
                     let te = ui.add(
                         egui::TextEdit::singleline(&mut pal.query)
@@ -13266,7 +13632,7 @@ impl App {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                             let selected = k == pal.sel;
                             if selected || resp.hovered() {
-                                ui.painter().rect_filled(r, Rounding::same(6.0), if selected { th.sel } else { th.hover });
+                                ui.painter().rect_filled(r, Rounding::same(crate::ui::rad(6.0)), if selected { th.sel } else { th.hover });
                             }
                             ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0)), it.3, if selected { th.accent } else { th.sub });
                             let kw = if it.2.is_empty() { 0.0 } else { 130.0 };
@@ -13556,11 +13922,11 @@ impl App {
                             for (p, sz, dir) in &rows[range] {
                                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
                                 if resp.hovered() {
-                                    ui.painter().rect_filled(r, 4.0, th.hover);
+                                    ui.painter().rect_filled(r, crate::ui::rad(4.0), th.hover);
                                 }
                                 let bar_w = 140.0;
                                 let bar = Rect::from_min_size(pos2(r.right() - bar_w - 90.0, r.center().y - 4.0), vec2(bar_w, 8.0));
-                                ui.painter().rect_filled(bar, 3.0, th.line);
+                                ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
                                 ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar_w * (*sz as f32 / max as f32), 8.0)), 3.0, th.accent);
                                 let name = if large { p.display().to_string() } else { p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()) };
                                 ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(14.0, 14.0)), if *dir { Ic::NewFolder } else { Ic::Docs }, th.sub);
@@ -13712,8 +14078,14 @@ impl App {
     }
 
     fn export_settings(&mut self) {
-        let name = format!("foldex-einstellungen-{}.json", chrono::Local::now().format("%Y-%m-%d"));
-        let Some(path) = rfd::FileDialog::new().add_filter("Foldex-Einstellungen", &["json"]).set_file_name(name).save_file() else { return };
+        let name = format!("{}-{}.json", i18n::pick("foldex-einstellungen", "foldex-settings"), chrono::Local::now().format("%Y-%m-%d"));
+        // Android hat keinen Speichern-Dialog: direkt in „Download“
+        let path = if cfg!(target_os = "android") {
+            android_downloads().join(name)
+        } else {
+            let Some(p) = rfd::FileDialog::new().add_filter("Foldex-Einstellungen", &["json"]).set_file_name(name).save_file() else { return };
+            p
+        };
         let data = serde_json::to_vec_pretty(&settings::export(&self.st, &self.side, &self.themes, &self.keymap)).unwrap_or_default();
         self.cfg_msg = Some(match themes::write_atomic(&path, &data) {
             Ok(()) => (false, vec![format!("Einstellungen exportiert: {}", path.display())]),
@@ -13722,7 +14094,34 @@ impl App {
     }
 
     fn pick_import(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("Foldex-Einstellungen", &["json"]).pick_file() else { return };
+        // Android: die neueste exportierte Datei in „Download“ (oder lange auf eine JSON-Datei drücken → Importieren)
+        let path = if cfg!(target_os = "android") {
+            let newest = fs::read_dir(android_downloads())
+                .map(|rd| {
+                    rd.flatten()
+                        .filter(|e| {
+                            let n = e.file_name().to_string_lossy().to_lowercase();
+                            n.starts_with("foldex") && n.ends_with(".json")
+                        })
+                        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+                        .map(|e| e.path())
+                })
+                .ok()
+                .flatten();
+            let Some(p) = newest else {
+                self.cfg_msg = Some((true, vec![i18n::pick("Keine exportierten Einstellungen in „Download“ gefunden (foldex-….json).", "No exported settings found in “Download” (foldex-….json).").to_string()]));
+                return;
+            };
+            p
+        } else {
+            let Some(p) = rfd::FileDialog::new().add_filter("Foldex-Einstellungen", &["json"]).pick_file() else { return };
+            p
+        };
+        self.import_from(path);
+    }
+
+    /// Einstellungen aus einer JSON-Datei prüfen und die Vorschau des Imports zeigen
+    fn import_from(&mut self, path: PathBuf) {
         match settings::parse_import(path.clone(), &self.st, &self.side, &self.keymap) {
             Ok(imp) => {
                 self.import = Some(imp);
@@ -13932,7 +14331,7 @@ impl App {
                 egui::Order::Foreground,
                 Id::new("dropovl"),
             ));
-            painter.rect_stroke(r, 6.0, Stroke::new(2.5, th.accent));
+            painter.rect_stroke(r, crate::ui::rad(6.0), Stroke::new(2.5, th.accent));
             painter.text(
                 r.center_bottom() - vec2(0.0, 40.0),
                 Align2::CENTER_CENTER,
@@ -14077,10 +14476,10 @@ impl App {
             // bei mehreren Elementen: gestapelte Karten
             for k in (1..paths.len().min(3)).rev() {
                 let o = vec2(4.0, 4.0) * k as f32;
-                painter.rect(r.translate(o), 8.0, th.panel, Stroke::new(1.0, th.line));
+                painter.rect(r.translate(o), crate::ui::rad(8.0), th.panel, Stroke::new(1.0, th.line));
             }
             painter.rect_filled(r.translate(vec2(0.0, 3.0)).expand(1.0), 9.0, Color32::from_black_alpha(45));
-            painter.rect(r, 8.0, th.bg, Stroke::new(1.0, th.line));
+            painter.rect(r, crate::ui::rad(8.0), th.bg, Stroke::new(1.0, th.line));
             // Symbol links, Name rechts daneben
             let ir = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 8.0), vec2(26.0, 26.0));
             self.icons.paint(&painter, ir, if first_dir { IconKind::Dir } else { IconKind::File }, &name, ext.as_str(), false, || first.clone());
@@ -14088,12 +14487,12 @@ impl App {
             text_trunc(&painter, pos2(ir.right() + 10.0, ir.center().y), &label, FontId::proportional(14.0), th.text, r.right() - 12.0 - (ir.right() + 10.0));
             if paths.len() > 1 {
                 let b = Rect::from_center_size(ir.right_top() + vec2(-2.0, 2.0), vec2(20.0, 16.0));
-                painter.rect_filled(b, 8.0, th.accent);
+                painter.rect_filled(b, crate::ui::rad(8.0), th.accent);
                 painter.text(b.center(), Align2::CENTER_CENTER, paths.len().min(999).to_string(), FontId::proportional(10.5), Color32::WHITE);
             }
             // Aktion
             let line = Rect::from_min_max(pos2(r.left() + 6.0, r.bottom() - 24.0), pos2(r.right() - 6.0, r.bottom() - 4.0));
-            painter.rect_filled(line, 5.0, col.gamma_multiply(0.12));
+            painter.rect_filled(line, crate::ui::rad(5.0), col.gamma_multiply(0.12));
             ui::draw(&painter, Rect::from_center_size(pos2(line.left() + 13.0, line.center().y), vec2(13.0, 13.0)), ic, col);
             text_trunc(&painter, pos2(line.left() + 26.0, line.center().y), &text, FontId::proportional(12.5), col, line.width() - 32.0);
             if matches!(self.drop_target, Some(Dest::Dir(_))) {
@@ -14358,6 +14757,12 @@ impl eframe::App for App {
             .show_separator_line(false)
             .show(ctx, |ui| self.ui_tabs(ui, &mut acts));
         self.tabs_bottom = tabs_resp.response.rect.bottom();
+        if cfg!(target_os = "android") {
+            egui::TopBottomPanel::bottom("phone_nav")
+                .frame(egui::Frame::none().fill(th.panel))
+                .show_separator_line(false)
+                .show(ctx, |ui| self.ui_phone_nav(ui, &mut acts));
+        }
         egui::TopBottomPanel::bottom("status")
             .frame(
                 egui::Frame::none()
@@ -14414,6 +14819,8 @@ impl eframe::App for App {
         self.ui_rules(ctx);
         self.ui_plugins(ctx);
         self.ui_sheet(ctx, &mut acts);
+        self.ui_nav_sheet(ctx, &mut acts);
+        self.ui_list_sheet(ctx, &mut acts);
         // Android: was egui kopiert (Pfad, Text, Namen …), auch in die System-Zwischenablage
         #[cfg(target_os = "android")]
         {

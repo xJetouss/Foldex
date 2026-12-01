@@ -333,7 +333,7 @@ impl Term {
                 }
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(320));
             } else {
-                p.rect_stroke(r.shrink(0.5), 2.0, egui::Stroke::new(1.0, th.cursor.gamma_multiply(0.6)));
+                p.rect_stroke(r.shrink(0.5), crate::ui::rad(2.0), egui::Stroke::new(1.0, th.cursor.gamma_multiply(0.6)));
             }
         }
         // Vorschläge: grauer Rest hinter dem Cursor und Liste darunter (bzw. darüber)
@@ -364,11 +364,11 @@ impl Term {
             let top = if below { cur.bottom() + 4.0 } else { cur.top() - h - 4.0 };
             let pr = Rect::from_min_size(pos2(x, top), vec2(w, h));
             let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.id().with("term_comp")));
-            painter.rect(pr.expand(1.0), 7.0, th.panel, egui::Stroke::new(1.0, th.line));
+            painter.rect(pr.expand(1.0), crate::ui::rad(7.0), th.panel, egui::Stroke::new(1.0, th.line));
             for (i, c) in self.comp.cands.iter().enumerate() {
                 let r = Rect::from_min_size(pos2(pr.left() + 4.0, pr.top() + 4.0 + i as f32 * row_h), vec2(w - 8.0, row_h));
                 if i == sel {
-                    painter.rect_filled(r, 5.0, th.sel);
+                    painter.rect_filled(r, crate::ui::rad(5.0), th.sel);
                 }
                 let label: String = if c.label.chars().count() > 70 { format!("{} …", c.label.chars().take(68).collect::<String>()) } else { c.label.clone() };
                 painter.text(pos2(r.left() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), th.text);

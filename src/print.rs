@@ -428,7 +428,7 @@ fn label(ui: &mut egui::Ui, th: &Theme, t: &str) {
 fn segmented(ui: &mut egui::Ui, th: &Theme, id: &str, sel: &mut u8, opts: &[&str]) -> bool {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-    ui.painter().rect(rect, 9.0, th.field, Stroke::new(1.0, th.line));
+    ui.painter().rect(rect, crate::ui::rad(9.0), th.field, Stroke::new(1.0, th.line));
     let sw = (w - 6.0) / opts.len() as f32;
     let mut changed = false;
     for (i, o) in opts.iter().enumerate() {
@@ -436,9 +436,9 @@ fn segmented(ui: &mut egui::Ui, th: &Theme, id: &str, sel: &mut u8, opts: &[&str
         let resp = ui.interact(r, ui.id().with(("seg", id, i)), Sense::click());
         let on = *sel as usize == i;
         if on {
-            ui.painter().rect_filled(r, 7.0, th.accent);
+            ui.painter().rect_filled(r, crate::ui::rad(7.0), th.accent);
         } else if resp.hovered() && ui.is_enabled() {
-            ui.painter().rect_filled(r, 7.0, th.hover);
+            ui.painter().rect_filled(r, crate::ui::rad(7.0), th.hover);
         }
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *o, egui::FontId::proportional(13.0), if on { th.on_accent() } else { th.text });
         if resp.clicked() && !on && ui.is_enabled() {
@@ -452,7 +452,7 @@ fn segmented(ui: &mut egui::Ui, th: &Theme, id: &str, sel: &mut u8, opts: &[&str
 /// runder −/+ Knopf; true = geklickt
 fn step(ui: &mut egui::Ui, th: &Theme, t: &str, enabled: bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), if enabled { Sense::click() } else { Sense::hover() });
-    ui.painter().rect(r, 8.0, if enabled && resp.hovered() { th.hover } else { th.field }, Stroke::new(1.0, th.line));
+    ui.painter().rect(r, crate::ui::rad(8.0), if enabled && resp.hovered() { th.hover } else { th.field }, Stroke::new(1.0, th.line));
     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(17.0), if enabled { th.text } else { th.line });
     enabled && resp.clicked()
 }
@@ -589,7 +589,7 @@ impl PrintWin {
             let frame = Rect::from_min_size(ui.cursor().min, size);
             let sh = egui::epaint::Shadow { offset: vec2(0.0, 10.0), blur: 40.0, spread: 0.0, color: Color32::from_black_alpha(120) };
             ui.painter().add(sh.as_shape(frame, 14.0));
-            ui.painter().rect(frame, 14.0, th.bg, Stroke::new(1.0, th.line));
+            ui.painter().rect(frame, crate::ui::rad(14.0), th.bg, Stroke::new(1.0, th.line));
             ui.allocate_ui_at_rect(frame, |ui| {
                 ui.set_clip_rect(frame);
                 // ── Vorschau (links, dunkler Bereich) ──
@@ -612,7 +612,7 @@ impl PrintWin {
                 let paper = Rect::from_center_size(area.center(), vec2(paw, pah));
                 let psh = egui::epaint::Shadow { offset: vec2(0.0, 4.0), blur: 18.0, spread: 0.0, color: Color32::from_black_alpha(90) };
                 ui.painter().add(psh.as_shape(paper, 3.0));
-                ui.painter().rect_filled(paper, 3.0, Color32::WHITE);
+                ui.painter().rect_filled(paper, crate::ui::rad(3.0), Color32::WHITE);
                 match (&self.preview, &self.preview_err) {
                     (Some((key, tex, gray, sz)), _) if *key == (self.cur, self.page) => {
                         // Rand wie beim Drucker (bedruckbarer Bereich), Seite eingepasst
@@ -633,7 +633,7 @@ impl PrintWin {
                 // Seiten blättern: Pille unter dem Blatt
                 let n = self.src(self.cur).map_or(0, |s| s.pages());
                 let pill = Rect::from_center_size(pos2(left.center().x, left.bottom() - 36.0), vec2(200.0, 34.0));
-                ui.painter().rect(pill, 17.0, th.field, Stroke::new(1.0, th.line));
+                ui.painter().rect(pill, crate::ui::rad(17.0), th.field, Stroke::new(1.0, th.line));
                 let txt = if n > 0 { format!("Seite {} von {n}", self.page + 1) } else { format!("Seite {}", self.page + 1) };
                 ui.painter().text(pill.center(), egui::Align2::CENTER_CENTER, txt, egui::FontId::proportional(13.0), th.text);
                 let prev = Rect::from_center_size(pos2(pill.left() + 18.0, pill.center().y), vec2(30.0, 30.0));
@@ -762,7 +762,7 @@ impl PrintWin {
                         let g = j.lock().unwrap();
                         let f = if g.total > 0 { g.done as f32 / g.total as f32 } else { 0.0 };
                         let bar = Rect::from_min_size(info_pos, vec2(right.width(), 6.0));
-                        ui.painter().rect_filled(bar, 3.0, th.line);
+                        ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
                         ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * f, 6.0)), 3.0, th.accent);
                         ui.painter().text(bar.left_bottom() + vec2(0.0, 8.0), egui::Align2::LEFT_TOP, format!("Seite {} von {} wird gedruckt …", (g.done + 1).min(g.total.max(1)), g.total.max(1)), egui::FontId::proportional(12.0), th.sub);
                     } else {
@@ -771,14 +771,14 @@ impl PrintWin {
                     let bw = (right.width() - 10.0) / 2.0;
                     let cancel_r = Rect::from_min_size(pos2(right.left(), bottom - 42.0), vec2(bw, 42.0));
                     let print_r = Rect::from_min_size(pos2(right.left() + bw + 10.0, bottom - 42.0), vec2(bw, 42.0));
-                    let cr = ui.put(cancel_r, egui::Button::new(egui::RichText::new(if busy { "Abbrechen" } else { "Schließen" }).size(14.0)).stroke(Stroke::new(1.0, th.line)).rounding(10.0));
+                    let cr = ui.put(cancel_r, egui::Button::new(egui::RichText::new(if busy { "Abbrechen" } else { "Schließen" }).size(14.0)).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(10.0)));
                     if cr.clicked() {
                         match &self.job {
                             Some(j) => j.lock().unwrap().cancel = true,
                             None => close = true,
                         }
                     }
-                    let pb = egui::Button::new(egui::RichText::new(crate::i18n::tr("Drucken")).size(14.0).strong().color(if can { th.on_accent() } else { th.sub })).fill(if can { th.accent } else { th.field }).rounding(10.0);
+                    let pb = egui::Button::new(egui::RichText::new(crate::i18n::tr("Drucken")).size(14.0).strong().color(if can { th.on_accent() } else { th.sub })).fill(if can { th.accent } else { th.field }).rounding(crate::ui::rad(10.0));
                     if ui.put(print_r, pb).clicked() && can {
                         self.start(ctx);
                     }
