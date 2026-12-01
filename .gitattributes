@@ -1,0 +1,2 @@
+# Shell-Skripte immer mit LF (Git Bash/Linux scheitern an CRLF)
+*.sh text eol=lf
