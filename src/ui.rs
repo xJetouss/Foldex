@@ -58,7 +58,9 @@ pub enum Ic {
     Share,
     Split,
     Spark,
+    More,
 }
+
 
 /// Eckenradius nach der Einstellung „Ecken“ (eckig · normal · rund).
 pub fn rad(v: f32) -> f32 {
@@ -386,6 +388,12 @@ pub fn draw(p: &Painter, r: Rect, ic: Ic, col: Color32) {
             rr(0.1, 0.2, 0.9, 0.8, 0.07);
             seg((0.5, 0.2), (0.5, 0.8));
         }
+        Ic::More => {
+            // drei Punkte nebeneinander („Mehr“)
+            dot(0.2, 0.5, 0.09);
+            dot(0.5, 0.5, 0.09);
+            dot(0.8, 0.5, 0.09);
+        }
         Ic::Sidebar => {
             rr(0.1, 0.2, 0.9, 0.8, 0.07);
             p.rect_filled(Rect::from_min_max(pt(0.1, 0.2), pt(0.36, 0.8)), Rounding::same(0.07 * s), col);
@@ -464,7 +472,24 @@ pub fn tool_btn(ui: &mut Ui, th: &Theme, ic: Ic, tip: &str, enabled: bool, activ
 pub const TOUCH: f32 = if cfg!(target_os = "android") { 8.0 } else { 3.0 };
 
 /// Schließen-Knopf (×) für Fenster ohne Titelleiste: große runde Trefferfläche
+/// Runder Zurück-Knopf im Stil von `close_btn` (Pfeil nach links), z. B. für Unterseiten auf dem Handy.
+pub fn back_btn(ui: &mut Ui, th: &Theme) -> Response {
+    let s = if cfg!(target_os = "android") { 46.0 } else { 36.0 };
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(s, s), Sense::click());
+    let down = resp.is_pointer_button_down_on();
+    let hov = resp.hovered() || down;
+    ui.painter().circle_filled(r.center(), s / 2.0 - 2.0, if down { th.press } else if hov { th.hover } else { th.field });
+    ui.painter().circle_stroke(r.center(), s / 2.0 - 2.0, egui::Stroke::new(1.0, th.line));
+    let c = r.center() + egui::vec2(-1.0, 0.0);
+    let k = if cfg!(target_os = "android") { 7.0 } else { 5.5 };
+    let st = egui::Stroke::new(2.0, if hov { th.accent } else { th.text });
+    ui.painter().line_segment([c + egui::vec2(k * 0.5, -k), c + egui::vec2(-k * 0.5, 0.0)], st);
+    ui.painter().line_segment([c + egui::vec2(-k * 0.5, 0.0), c + egui::vec2(k * 0.5, k)], st);
+    resp.on_hover_text(crate::i18n::tr("Zurück")).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 pub fn close_btn(ui: &mut Ui, th: &Theme) -> Response {
+
     let s = if cfg!(target_os = "android") { 46.0 } else { 36.0 };
     let (r, resp) = ui.allocate_exact_size(egui::vec2(s, s), Sense::click());
     let hov = resp.hovered() || resp.is_pointer_button_down_on();
@@ -624,4 +649,128 @@ pub fn menu_label(ui: &mut Ui, text: &str) {
     let w = ui.available_width().max(250.0);
     let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
     paint_text(ui, r.min.x + 12.0, r.center().y, text, 12.0, th.sub, w, false);
+}
+
+/// Zustand des eingebauten Datei-Auswahldialogs (Android hat keine Systemdialoge über rfd).
+#[derive(Clone, Default)]
+struct PickState {
+    open: bool,
+    dir: std::path::PathBuf,
+    sel: Vec<std::path::PathBuf>,
+}
+
+/// Eingebauten Datei-Dialog unter `id` öffnen (startet im internen Speicher bzw. im Benutzerordner).
+pub fn file_picker_open(ctx: &egui::Context, id: egui::Id) {
+    let start = if cfg!(target_os = "android") { std::path::PathBuf::from("/storage/emulated/0") } else { dirs::home_dir().unwrap_or_default() };
+    ctx.data_mut(|d| d.insert_temp(id, PickState { open: true, dir: start, sel: Vec::new() }));
+}
+
+/// Eingebauter Datei-Dialog: Ordner durchblättern, Dateien antippen (mehrere möglich), „Anhängen“.
+/// Liefert die gewählten Dateien einmal, wenn bestätigt wurde. `image_only`: nur Bilder, nur eine Datei.
+pub fn file_picker(ctx: &egui::Context, th: &Theme, id: egui::Id, image_only: bool) -> Option<Vec<std::path::PathBuf>> {
+    let mut st: PickState = ctx.data(|d| d.get_temp(id))?;
+    if !st.open {
+        return None;
+    }
+    let img = |p: &std::path::Path| matches!(p.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref(), Some("png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "tif" | "tiff"));
+    let mut entries: Vec<(std::path::PathBuf, bool)> = std::fs::read_dir(&st.dir)
+        .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| !e.file_name().to_string_lossy().starts_with('.')).map(|e| { let p = e.path(); let d = p.is_dir(); (p, d) }).filter(|(p, d)| *d || !image_only || img(p)).collect())
+        .unwrap_or_default();
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| crate::pane::natural_cmp(&a.0.file_name().unwrap_or_default().to_string_lossy(), &b.0.file_name().unwrap_or_default().to_string_lossy())));
+    let screen = ctx.screen_rect();
+    let size = vec2((screen.width() - 24.0).min(560.0), (screen.height() * 0.75).min(640.0));
+    let mut done: Option<Vec<std::path::PathBuf>> = None;
+    let mut close = false;
+    egui::Window::new("file_picker")
+        .id(id.with("win"))
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .fixed_size(size)
+        .frame(egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(rad(14.0))).inner_margin(egui::Margin::same(12.0)))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let up = st.dir.parent().map(std::path::Path::to_path_buf);
+                if back_btn(ui, th).clicked() {
+                    if let Some(u) = up.filter(|u| !cfg!(target_os = "android") || u.starts_with("/storage")) {
+                        st.dir = u;
+                    }
+                }
+                let name = st.dir.file_name().map_or_else(|| st.dir.display().to_string(), |n| n.to_string_lossy().into_owned());
+                ui.add(egui::Label::new(egui::RichText::new(name).size(16.0).strong()).truncate());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if close_btn(ui, th).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            // Schnellzugriffe
+            let base = if cfg!(target_os = "android") { std::path::PathBuf::from("/storage/emulated/0") } else { dirs::home_dir().unwrap_or_default() };
+            ui.horizontal_wrapped(|ui| {
+                for (label, sub) in [("Speicher", ""), ("Download", "Download"), ("Bilder", "Pictures"), ("Kamera", "DCIM/Camera"), ("Dokumente", "Documents")] {
+                    let p = if sub.is_empty() { base.clone() } else { base.join(sub) };
+                    if p.is_dir() && ui.selectable_label(st.dir == p, crate::i18n::tr(label)).clicked() {
+                        st.dir = p;
+                    }
+                }
+            });
+            ui.separator();
+            let list_h = ui.available_height() - 56.0;
+            egui::ScrollArea::vertical().id_salt(id.with("list")).max_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
+                if entries.is_empty() {
+                    ui.add_space(20.0);
+                    ui.vertical_centered(|ui| ui.label(egui::RichText::new(crate::i18n::tr("Dieser Ordner ist leer")).color(th.sub)));
+                }
+                let row_h = if cfg!(target_os = "android") { 48.0 } else { 34.0 };
+                for (p, is_dir) in &entries {
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+                    let on = st.sel.contains(p);
+                    if on || resp.hovered() || resp.is_pointer_button_down_on() {
+                        ui.painter().rect_filled(r, rad(8.0), if on { th.sel } else { th.hover });
+                    }
+                    let ir = Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(20.0, 20.0));
+                    draw(ui.painter(), ir, if *is_dir { Ic::NewFolder } else if img(p) { Ic::Pictures } else { Ic::Docs }, if *is_dir { th.accent } else { th.sub });
+                    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    paint_text(ui, r.left() + 42.0, r.center().y, &name, 14.0, th.text, r.width() - 80.0, false);
+                    if on {
+                        draw(ui.painter(), Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), vec2(16.0, 16.0)), Ic::Check, th.accent);
+                    } else if *is_dir {
+                        draw(ui.painter(), Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), vec2(12.0, 12.0)), Ic::ChevR, th.sub);
+                    }
+                    if resp.clicked() {
+                        if *is_dir {
+                            st.dir = p.clone();
+                        } else if image_only {
+                            done = Some(vec![p.clone()]);
+                        } else if on {
+                            st.sel.retain(|q| q != p);
+                        } else {
+                            st.sel.push(p.clone());
+                        }
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let n = st.sel.len();
+                ui.label(egui::RichText::new(if n == 0 { crate::i18n::tr("Dateien antippen, um sie auszuwählen").to_string() } else { format!("{n} ausgewählt") }).size(12.5).color(th.sub));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let b = egui::Button::new(egui::RichText::new(crate::i18n::tr("Anhängen")).strong().color(if n > 0 { th.on_accent() } else { th.sub }))
+                        .fill(if n > 0 { th.accent } else { th.field })
+                        .rounding(Rounding::same(rad(8.0)))
+                        .min_size(vec2(110.0, 38.0));
+                    if ui.add_enabled(n > 0, b).clicked() {
+                        done = Some(std::mem::take(&mut st.sel));
+                    }
+                });
+            });
+        });
+    if done.is_some() || close {
+        st.open = false;
+        st.sel.clear();
+    }
+    ctx.data_mut(|d| d.insert_temp(id, st));
+    done
 }

@@ -2987,8 +2987,10 @@ impl App {
     }
 
     /// Ergebnis einer Vorschau verarbeiten (ffmpeg installieren, Bild-in-Bild starten/zurückholen).
-    fn preview_out(&mut self, pv: &mut preview::Preview, out: Option<preview::PreviewOut>, acts: &mut Vec<Act>) {
+    /// Gibt den Pfad zurück, zu dem die Vorschau wechseln soll (Pfeilknöpfe vor/zurück).
+    fn preview_out(&mut self, pv: &mut preview::Preview, out: Option<preview::PreviewOut>, acts: &mut Vec<Act>) -> Option<PathBuf> {
         match out {
+            Some(preview::PreviewOut::Goto(p)) => return Some(p),
             Some(preview::PreviewOut::InstallFfmpeg) => acts.push(Act::InstallFfmpeg),
             Some(preview::PreviewOut::Pip) => {
                 if let Some(pl) = pv.take_player() {
@@ -3006,6 +3008,7 @@ impl App {
             }
             None => {}
         }
+        None
     }
 
     /// Bild-in-Bild beenden: Zeigt eine Vorschau noch dieselbe Datei, läuft die Wiedergabe dort ohne
@@ -3685,7 +3688,10 @@ impl App {
             Act::ToggleDual => {
                 let (ctx, st) = (self.ctx.clone(), self.st.clone());
                 let t = &mut self.tabs[self.cur];
-                if t.dual() {
+                if cfg!(target_os = "android") && !t.dual() {
+                    // Handy: keine geteilte Ansicht
+                } else if t.dual() {
+
                     // alle Teilfenster außer dem aktiven schließen
                     let keep = t.panes.swap_remove(t.active.min(t.panes.len() - 1));
                     t.panes = vec![keep];
@@ -6014,6 +6020,10 @@ impl App {
 
     // ───────────── Kacheln, Ziehen, Andocken, Fensterwechsel ─────────────
     fn zone_at(&self, pos: Pos2) -> Option<(usize, Zone)> {
+        // Handy: keine geteilte Ansicht (zu wenig Platz) – Tabs lassen sich nicht andocken
+        if cfg!(target_os = "android") {
+            return None;
+        }
         let (l, r) = self.leaf_rects.iter().find(|(_, r)| r.contains(pos))?;
         compass(*r)
             .into_iter()
@@ -6068,7 +6078,7 @@ impl App {
 
     /// Ganzen Tab `src` an Kachel `leaf` des aktuellen Tabs andocken (behält alle seine Teilfenster).
     fn dock_tab(&mut self, src: usize, leaf: usize, z: Zone) {
-        if src == self.cur || src >= self.tabs.len() || !self.tabs[self.cur].root.contains(leaf) {
+        if cfg!(target_os = "android") || src == self.cur || src >= self.tabs.len() || !self.tabs[self.cur].root.contains(leaf) {
             return;
         }
         let Tab { panes, mut root, .. } = self.tabs.remove(src);
@@ -6786,18 +6796,23 @@ impl App {
                     self.zones.push((r, Dest::Dir(tab_cwd)));
                 }
                 // Schließen-Knopf
-                let cr = Rect::from_center_size(pos2(r.right() - 16.0, r.center().y), vec2(20.0, 20.0));
-                let cr_hit = if overflow { cr.intersect(strip) } else { cr };
+                // Handy: größer, immer sichtbar und mit großzügiger Trefferfläche (Finger)
+                let phone = cfg!(target_os = "android");
+                let (cs, inset, k) = if phone { (28.0, 19.0, 5.5) } else { (20.0, 16.0, 3.5) };
+                let cr = Rect::from_center_size(pos2(r.right() - inset, r.center().y), vec2(cs, cs));
+                let cr_big = if phone { cr.expand2(vec2(6.0, 8.0)) } else { cr };
+                let cr_hit = if overflow { cr_big.intersect(strip) } else { cr_big };
                 let cresp = ui.interact(cr_hit, Id::new(("tabx", tab_id)), Sense::click());
-                if resp.hovered() || selected {
-                    if cresp.hovered() {
-                        ui.painter().rect_filled(cr, crate::ui::rad(4.0), th.hover);
+                if resp.hovered() || selected || phone {
+                    if cresp.hovered() || cresp.is_pointer_button_down_on() {
+                        ui.painter().circle_filled(cr.center(), cs / 2.0, th.hover);
                     }
                     let c = cr.center();
-                    let s = Stroke::new(1.3, th.sub);
-                    ui.painter().line_segment([c + vec2(-3.5, -3.5), c + vec2(3.5, 3.5)], s);
-                    ui.painter().line_segment([c + vec2(-3.5, 3.5), c + vec2(3.5, -3.5)], s);
+                    let s = Stroke::new(if phone { 1.9 } else { 1.3 }, if selected || cresp.hovered() { th.text } else { th.sub });
+                    ui.painter().line_segment([c + vec2(-k, -k), c + vec2(k, k)], s);
+                    ui.painter().line_segment([c + vec2(-k, k), c + vec2(k, -k)], s);
                 }
+
                 if cresp.clicked() || resp.middle_clicked() {
                     acts.push(Act::TabClose(i));
                 } else if resp.clicked() {
@@ -8709,9 +8724,24 @@ impl App {
             vec2(18.0, 18.0),
         );
         let custom = foldericons::get(path);
+        // Handy: wichtige Ordner im Schnellzugriff (Download, Kamera, Bilder …) standardmäßig mit passendem Ordnerbild
+        let phone_preset = if cfg!(target_os = "android") && pin_idx.is_some() && custom.is_none() {
+            let n = path.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let p = match n.as_str() {
+                "camera" | "dcim" | "screenshots" => "folder-images",
+                "recordings" | "ringtones" | "notifications" | "alarms" | "podcasts" | "audiobooks" => "folder-audio",
+                _ => crate::matico::folder_icon(&n),
+            };
+            (p != "folder" && !p.is_empty()).then(|| foldericons::Spec::Preset(p.to_string()))
+        } else {
+            None
+        };
+        let painted = phone_preset.as_ref().is_some_and(|s| self.icons.paint_spec(ui.painter(), ir, s));
         match pin_idx.and_then(|_| quick_icon(path)).filter(|_| custom.is_none()) {
+            _ if painted => {}
             Some(ic) => ui::draw(ui.painter(), ir.shrink(1.0), ic, if current { th.accent } else { th.text }),
             None => self.icons.paint(
+
                 ui.painter(),
                 ir,
                 kind,
@@ -10061,7 +10091,9 @@ impl App {
                 // großes Preview: dort lassen sich Textdateien bearbeiten
                 v.pv.big = true;
                 let out = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| v.pv.ui(ui, &th, &mut self.icons, Some(&path), None)).inner;
-                self.preview_out(&mut v.pv, out, acts);
+                if let Some(np) = self.preview_out(&mut v.pv, out, acts) {
+                    v.path = np;
+                }
                 return;
             }
             if let Some(v) = &mut pn.extra {
@@ -10183,7 +10215,14 @@ impl App {
                     prof::mark("pre-preview");
                     let out = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(body), |ui| pn.preview.ui(ui, &th, &mut self.icons, target.as_deref(), multi)).inner;
                     prof::mark("preview");
-                    self.preview_out(&mut pn.preview, out, acts);
+                    if let Some(np) = self.preview_out(&mut pn.preview, out, acts) {
+                        if let Some(n) = np.file_name() {
+                            pn.select_name(&n.to_string_lossy());
+                            if let Some(c) = pn.cursor {
+                                pn.ensure_visible(c);
+                            }
+                        }
+                    }
                 }
                 ui.advance_cursor_after_rect(full);
             }
@@ -10464,27 +10503,7 @@ impl App {
     /// dieser Kachel bzw. auf ihre Auswahl – auch in Suchergebnissen.
     fn ui_cmdbar(&mut self, ui: &mut egui::Ui, pn: &Pane, acts: &mut Vec<Act>) {
         let th = self.th;
-        // Handy: KI, Werkzeuge und „Mehr“ rechts in der Zeile (öffnen große Blätter); die übrige Leiste wird schmaler
-        let mut bar_w = f32::INFINITY;
-        if cfg!(target_os = "android") {
-            let full = ui.available_rect_before_wrap();
-            let ids: Vec<(Ic, &str, u8)> = [(Ic::Spark, "KI", 2u8), (Ic::Tools, "Werkzeuge", 3), (Ic::List, "Mehr", 4)].into_iter().filter(|x| x.2 != 2 || self.st.ai_enabled).collect();
-            let (bw, gap) = (36.0, 6.0);
-            let w = ids.len() as f32 * (bw + gap) + 6.0;
-            bar_w = (full.width() - w).max(120.0);
-            let mut pick = 0u8;
-            for (k, (ic, tip, id)) in ids.iter().enumerate() {
-                let x = full.right() - w + 6.0 + k as f32 * (bw + gap);
-                let r = Rect::from_min_size(pos2(x, full.top() + 1.0), vec2(bw, bw));
-                if ui::tool_btn_at(ui, &th, r, Id::new(("phone_bar", *id)), *ic, tip, self.nav_sheet == *id).clicked() {
-                    pick = *id;
-                }
-            }
-            if pick != 0 {
-                self.sheet = None;
-                self.nav_sheet = if self.nav_sheet == pick { 0 } else { pick };
-            }
-        }
+        let bar_w = f32::INFINITY;
         let st = self.st.clone();
         let undo = self.history.undo.last().map(|o| o.label());
         let redo = self.history.redo.last().map(|o| o.label());
@@ -10507,7 +10526,73 @@ impl App {
                 format!("{label} ({k})")
             }
         };
+        // Handy: eine Zeile reiner Symbole, alle gleich breit – Neu, Sortieren, Ansicht (Einfügen/Rückgängig nur,
+        // wenn es etwas gibt), dann KI, Werkzeuge und „Mehr“ (öffnen große Blätter)
+        if cfg!(target_os = "android") {
+            let full = ui.available_rect_before_wrap();
+            let vic = if matches!(pn.mode, ViewMode::Details | ViewMode::List) { Ic::List } else { Ic::Grid };
+            let mut items: Vec<(&str, Ic, &str)> = vec![("new", Ic::Plus, "Neu"), ("sort", Ic::Sort, "Sortieren"), ("view", vic, "Ansicht")];
+            if can_paste {
+                items.push(("paste", Ic::Paste, "Einfügen"));
+            }
+            if undo.is_some() {
+                items.push(("undo", Ic::Undo, "Rückgängig"));
+            }
+            if st.ai_enabled {
+                items.push(("ai", Ic::Spark, "KI"));
+            }
+            items.push(("tools", Ic::Tools, "Werkzeuge"));
+            items.push(("more", Ic::More, "Mehr"));
+            let h = 40.0;
+            let (row, _) = ui.allocate_exact_size(vec2(full.width(), h), Sense::hover());
+            let cw = (row.width() - 8.0) / items.len() as f32;
+            let mut pick = 0u8;
+            for (k, (id, ic, tipl)) in items.iter().enumerate() {
+                let cell = Rect::from_min_size(pos2(row.left() + 4.0 + k as f32 * cw, row.top()), vec2(cw, h));
+                let r = Rect::from_center_size(cell.center(), vec2((cw - 6.0).min(48.0), 38.0));
+                let sheet_id = match *id {
+                    "ai" => 2u8,
+                    "tools" => 3,
+                    "more" => 4,
+                    _ => 0,
+                };
+                let active = sheet_id != 0 && self.nav_sheet == sheet_id;
+                let resp = ui::tool_btn_at(ui, &th, r, Id::new(("phone_bar", *id)), *ic, tipl, active);
+                match *id {
+                    "new" => dropdown(ui, &resp, ui.id().with("dd_new"), |ui| {
+                        if menu_item(ui, "Ordner", "", !searching && !pn.trash) {
+                            acts.push(Act::NewFolder);
+                        }
+                        if menu_item(ui, "Textdokument", "", !searching && !pn.trash) {
+                            acts.push(Act::NewFile);
+                        }
+                    }),
+                    "sort" => dropdown(ui, &resp, ui.id().with("dd_sort"), |ui| menu_sort(ui, pn, &st, acts)),
+                    "view" => dropdown(ui, &resp, ui.id().with("dd_view"), |ui| {
+                        ui::menu_label(ui, "Ansicht");
+                        menu_view(ui, pn, acts);
+                        ui::menu_sep(ui);
+                        ui::menu_label(ui, "Gruppieren nach");
+                        menu_group(ui, pn, acts);
+                        ui::menu_sep(ui);
+                        if ui::menu_entry(ui, Some(Ic::Eye), "Versteckte Dateien", "", true, st.show_hidden) {
+                            acts.push(Act::Cmd("view.hidden"));
+                        }
+                    }),
+                    "paste" if resp.clicked() => acts.push(Act::PasteInto(pn.cwd.clone())),
+                    "undo" if resp.clicked() => acts.push(Act::Undo),
+                    _ if sheet_id != 0 && resp.clicked() => pick = sheet_id,
+                    _ => {}
+                }
+            }
+            if pick != 0 {
+                self.sheet = None;
+                self.nav_sheet = if self.nav_sheet == pick { 0 } else { pick };
+            }
+            return;
+        }
         // Android: kein Terminal, keine KI-Agenten, kein Git, kein Dual-Panel
+
         // KI bleibt: das Menü zeigt auf dem Handy nur, was dort läuft (eigene Modelle, Chat)
         // Handy: nur Neu, Sortieren, Ansicht, Auswahl – Einfügen/Rückgängig nur, wenn es etwas gibt;
         // KI, Werkzeuge und alles Weitere liegen in der Leiste unten
@@ -12396,11 +12481,21 @@ impl App {
                     return;
                 }
                 if phone {
-                    let back = egui::Button::new(egui::RichText::new(crate::i18n::tr("‹  Alle Einstellungen")).size(14.5).color(th.accent)).frame(false).min_size(vec2(0.0, 40.0));
-                    if ui.add(back).clicked() {
+                    // runder Zurück-Knopf wie der Schließen-Knopf, daneben der Name des Bereichs
+                    let go_back = ui
+                        .horizontal(|ui| {
+                            let b = ui::back_btn(ui, &th).clicked();
+                            ui.add_space(6.0);
+                            let l = ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr(&page)).size(17.0).strong()).sense(Sense::click()));
+                            b || l.clicked()
+                        })
+                        .inner;
+                    if go_back {
                         self.settings_menu = true;
                     }
-                    body_h -= 46.0;
+                    ui.add_space(4.0);
+                    body_h -= 54.0;
+
                 }
                 ui.horizontal_top(|ui| {
                     if !phone {
@@ -14713,6 +14808,7 @@ impl eframe::App for App {
         #[cfg(target_os = "android")]
         if let Some(r) = raw.screen_rect.as_mut() {
             self.full_rect = Some(*r);
+            media::set_full_screen(*r);
             let ppp = raw.viewports.get(&raw.viewport_id).and_then(|v| v.native_pixels_per_point).unwrap_or(1.0) * ctx.zoom_factor();
             let (top, bottom) = android::bar_insets();
             let portrait = r.height() > r.width();

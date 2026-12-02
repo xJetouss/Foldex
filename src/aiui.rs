@@ -1145,7 +1145,15 @@ impl ChatView {
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(6.0);
                 let n_all = self.hist.iter().filter(|c| !self.hist_model_only || same_model(c)).count();
-                if ui.selectable_label(mode.is_none(), format!("{} {n_all}", crate::i18n::tr("Alle"))).clicked() {
+                let pill = |ui: &mut egui::Ui, on: bool, text: String| {
+                    let b = egui::Button::new(egui::RichText::new(text).size(12.0).color(if on { th.on_accent() } else { th.text }))
+                        .fill(if on { th.accent } else { th.field })
+                        .stroke(Stroke::new(1.0, if on { th.accent } else { th.line }))
+                        .rounding(Rounding::same(crate::ui::rad(12.0)))
+                        .min_size(vec2(0.0, 26.0));
+                    ui.add(b).clicked()
+                };
+                if pill(ui, mode.is_none(), format!("{} {n_all}", crate::i18n::tr("Alle"))) {
                     self.hist_mode = None;
                 }
                 for (m, l) in [(Mode::Agent, "Agent"), (Mode::Assistant, "Assistent"), (Mode::Chat, "Chat"), (Mode::Image, "Bild")] {
@@ -1153,7 +1161,7 @@ impl ChatView {
                     if n == 0 && mode != Some(m) {
                         continue;
                     }
-                    if ui.selectable_label(mode == Some(m), format!("{} {n}", crate::i18n::tr(l))).clicked() {
+                    if pill(ui, mode == Some(m), format!("{} {n}", crate::i18n::tr(l))) {
                         self.hist_mode = Some(m);
                     }
                 }
@@ -1165,7 +1173,7 @@ impl ChatView {
             });
             ui.horizontal(|ui| {
                 ui.add_space(6.0);
-                ui.add(egui::TextEdit::singleline(&mut self.hist_query).hint_text(crate::i18n::tr("Suchen …")).desired_width(w - 20.0));
+                ui.add(egui::TextEdit::singleline(&mut self.hist_query).hint_text(crate::i18n::tr("Suchen …")).desired_width(w - 20.0).margin(egui::Margin::symmetric(10.0, 7.0)));
             });
             ui.add_space(4.0);
             let q = self.hist_query.to_lowercase();
@@ -1190,6 +1198,9 @@ impl ChatView {
                         _ => "Älter",
                     };
                     if group != last_group {
+                        if !last_group.is_empty() {
+                            ui.add_space(4.0);
+                        }
                         ui::menu_label(ui, group);
                         last_group = group;
                     }
@@ -1206,20 +1217,33 @@ impl ChatView {
                         }
                         let current = c.id == self.chat_id;
                         let rw = (w - 8.0 - 64.0).max(120.0);
-                        let (rect, resp) = ui.allocate_exact_size(vec2(rw, 36.0), Sense::click());
+                        let rh = if cfg!(target_os = "android") { 54.0 } else { 46.0 };
+                        let (rect, resp) = ui.allocate_exact_size(vec2(rw, rh), Sense::click());
                         if resp.hovered() || current {
-                            ui.painter().rect_filled(rect, crate::ui::rad(6.0), if current { th.sel } else { th.hover });
+                            ui.painter().rect_filled(rect, crate::ui::rad(8.0), if current { th.sel } else { th.hover });
                         }
+                        // Symbol der Art (Agent, Assistent, Chat, Bild) in einer farbigen Kachel
+                        let ic = match c.mode() {
+                            Mode::Agent => Ic::Command,
+                            Mode::Assistant => Ic::Eye,
+                            Mode::Chat => Ic::Spark,
+                            Mode::Image => Ic::Pictures,
+                        };
+                        let tile = Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(30.0, 30.0));
+                        ui.painter().rect_filled(tile, crate::ui::rad(8.0), th.accent.gamma_multiply(0.16));
+                        ui::draw(ui.painter(), tile.shrink(7.0), ic, th.accent);
+                        let tx = tile.right() + 10.0;
+                        let tw = rect.right() - tx - 8.0;
                         // Titel auf die Zeilenbreite kürzen
                         let p = ui.painter_at(rect.shrink2(vec2(6.0, 0.0)));
                         let title = ui.fonts(|f| {
                             let mut t = c.title.clone();
-                            while t.chars().count() > 4 && f.layout_no_wrap(format!("{t}…"), FontId::proportional(13.0), th.text).size().x > rw - 16.0 {
+                            while t.chars().count() > 4 && f.layout_no_wrap(format!("{t}…"), FontId::proportional(13.5), th.text).size().x > tw {
                                 t.pop();
                             }
                             if t.len() < c.title.len() { format!("{}…", t.trim_end()) } else { t }
                         });
-                        p.text(pos2(rect.left() + 8.0, rect.top() + 4.0), egui::Align2::LEFT_TOP, title, FontId::proportional(13.0), th.text);
+                        p.text(pos2(tx, rect.center().y - 1.0), egui::Align2::LEFT_BOTTOM, title, FontId::proportional(13.5), th.text);
                         let kind = crate::i18n::tr(match c.mode() {
                             Mode::Agent => "Agent",
                             Mode::Assistant => "Assistent",
@@ -1227,7 +1251,8 @@ impl ChatView {
                             Mode::Image => "Bild",
                         });
                         let place = if c.editor { " · Explorer" } else { "" };
-                        p.text(pos2(rect.left() + 8.0, rect.bottom() - 4.0), egui::Align2::LEFT_BOTTOM, format!("{kind}{place} · {} · {} {}", fmt_time(c.updated), c.messages, crate::i18n::pick("Nachr.", "msgs")), FontId::proportional(11.0), th.sub);
+                        p.text(pos2(tx, rect.center().y + 2.0), egui::Align2::LEFT_TOP, format!("{kind}{place} · {} · {} {}", fmt_time(c.updated), c.messages, crate::i18n::pick("Nachr.", "msgs")), FontId::proportional(11.0), th.sub);
+
                         if resp.on_hover_text(&c.title).clicked() && !current {
                             open = Some(c.id.clone());
                         }
@@ -1467,7 +1492,7 @@ impl ChatView {
         }
         let input_h = if self.attach.is_empty() { 140.0 } else { 186.0 };
         let list_h = (ui.available_height() - input_h).max(80.0);
-        let mut suggestion: Option<String> = None;
+        let suggestion: Option<String> = None;
         let mut open: Option<PathBuf> = None;
         let mut action: Option<(usize, ImgAction)> = None;
         let busy_now = self.running();
@@ -1484,12 +1509,6 @@ impl ChatView {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new(crate::i18n::tr("Was soll ich malen?")).size(20.0).strong());
                     ui.add(egui::Label::new(egui::RichText::new(format!("Beschreibe das Bild – es entsteht lokal und wird in {} gespeichert. Englisch klappt meist am besten.", env.cwd.display())).size(13.0).color(th.sub)).wrap());
-                    ui.add_space(14.0);
-                    for c in ["a cozy cabin in snowy mountains at dusk, warm light, photo", "cute robot reading a book in a library, pixar style", "minimalist logo of a fox, flat vector, orange"] {
-                        if chip(ui, th, c).clicked() {
-                            suggestion = Some(c.to_string());
-                        }
-                    }
                 });
             }
             for (n, item) in items.iter().enumerate() {
@@ -1549,7 +1568,9 @@ impl ChatView {
         let x0 = area.center().x - w / 2.0;
         let strip = !self.attach.is_empty();
         // Stil-Vorlagen (optional): ein Klick wählt, ein zweiter hebt die Wahl auf
-        let chips = Rect::from_min_size(pos2(x0 + 12.0, area.top() + 4.0), vec2(w - 24.0, 26.0));
+        let fh = if strip { 122.0 } else { 76.0 };
+        let frame_rect = Rect::from_min_size(pos2(x0 + 12.0, area.bottom() - fh - 12.0), vec2(w - 24.0, fh));
+        let chips = Rect::from_min_size(pos2(x0 + 12.0, frame_rect.top() - 32.0), vec2(w - 24.0, 26.0));
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(chips), |ui| {
             egui::ScrollArea::horizontal().id_salt("img_styles").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -1563,7 +1584,6 @@ impl ChatView {
                 }
             }));
         });
-        let frame_rect = Rect::from_min_size(pos2(x0 + 12.0, area.top() + 36.0), vec2(w - 24.0, if strip { 122.0 } else { 76.0 }));
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(frame_rect), |ui| {
             egui::Frame::none()
                 .fill(th.field)
@@ -1790,10 +1810,10 @@ impl ChatView {
         }
 
         // ── Verlauf ──
-        let input_h = if self.attach.is_empty() { 112.0 } else { 158.0 };
+        let input_h = if self.attach.is_empty() { 96.0 } else { 142.0 };
         let list_h = (ui.available_height() - input_h).max(80.0);
         let mut decide: Option<(usize, bool)> = None;
-        let mut suggestion: Option<String> = None;
+        let suggestion: Option<String> = None;
         let mut preview: Option<PathBuf> = None;
         egui::ScrollArea::vertical().id_salt("ai_chat").max_height(list_h).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
             let w = ui.available_width();
@@ -1817,19 +1837,6 @@ impl ChatView {
                         (Backend::Model(p), false) => format!("{} sieht sich Dateien an und beantwortet Fragen.", p.name),
                     };
                     ui.add(egui::Label::new(egui::RichText::new(sub).size(13.0).color(th.sub)).wrap());
-                    ui.add_space(14.0);
-                    let chips: &[&str] = match (self.editor, self.agent_mode) {
-                        _ if self.plain => &["Erkläre mir den Unterschied zwischen TCP und UDP", "Schreib mir eine kurze, höfliche Absage-E-Mail", "Wie funktioniert ein Hash-Map intern?"],
-                        (true, true) => &["Öffne meinen Downloads-Ordner in einem neuen Tab", "Zeige diesen Ordner als Raster mit Vorschau", "Öffne hier ein Terminal und die Git-Ansicht"],
-                        (true, false) => &["Welche Tabs sind offen?", "Was liegt in diesem Ordner?", "Welche Dateien sind am größten?"],
-                        (false, true) => &["Sortiere die Dateien hier nach Typ in Unterordner", "Zeig mir git status und committe die Änderungen", "Erstelle eine README für dieses Projekt"],
-                        (false, false) => &["Was liegt in diesem Ordner?", "Welche Dateien sind am größten?", "Erkläre mir dieses Projekt"],
-                    };
-                    for c in chips {
-                        if chip(ui, th, c).clicked() {
-                            suggestion = Some(c.to_string());
-                        }
-                    }
                 });
             }
             let last = self.items.len().saturating_sub(1);
@@ -1915,7 +1922,9 @@ impl ChatView {
         let w = area.width().min(844.0);
         let x0 = area.center().x - w / 2.0;
         let strip = !self.attach.is_empty();
-        let frame_rect = Rect::from_min_size(pos2(x0 + 12.0, area.top() + 8.0), vec2(w - 24.0, if strip { 122.0 } else { 76.0 }));
+        // Eingabe unten verankert, gleiche Breite wie der Verlauf
+        let fh = if strip { 122.0 } else { 76.0 };
+        let frame_rect = Rect::from_min_size(pos2(x0 + 12.0, area.bottom() - fh - 12.0), vec2(w - 24.0, fh));
         // Kurzbefehle: „/“ tippen zeigt die passenden; ↑/↓ wählen, Enter/Tab übernimmt
         let skills = if can { crate::skills::matching(&self.input) } else { Vec::new() };
         let mut take_skill: Option<String> = None;
@@ -2025,17 +2034,8 @@ impl ChatView {
                         }
                     });
                 });
-            let note = match (&backend, self.agent_mode) {
-                _ if self.plain => "Chat: antwortet nur auf deine Nachrichten – kein Zugriff auf Explorer, Ordner oder Dateien.".to_string(),
-                (_, false) if self.editor => "Explorer Assistent: sieht Tabs und Dateien an, ändert nichts.".to_string(),
-                (_, false) => "Assistent: sieht sich Dateien an, ändert nichts.".to_string(),
-                (Backend::Agent { .. }, true) if env.cli_full => "Agent: darf Dateien bearbeiten und Befehle ausführen (Einstellungen → KI).".into(),
-                (Backend::Agent { .. }, true) => "Agent: darf Dateien in diesem Ordner bearbeiten. Befehle nur nach Freigabe in den Einstellungen.".into(),
-                (Backend::Model(_), true) if env.auto.is_empty() => "Agent: jede Änderung und jeder Befehl erst nach „Übernehmen“. Dateiänderungen lassen sich mit Strg+Z rückgängig machen.".into(),
-                (Backend::Model(_), true) => "Agent: freigegebene Änderungen laufen selbstständig, der Rest nach „Übernehmen“. Strg+Z macht rückgängig.".into(),
-            };
-            ui.add(egui::Label::new(egui::RichText::new(note).size(11.5).color(th.sub)).truncate());
         });
+
         out
     }
 }
@@ -2136,11 +2136,24 @@ fn attach_button(ui: &mut egui::Ui, th: &Theme, attach: &mut Vec<PathBuf>, image
     }
     ui::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Ic::Plus, if resp.hovered() { th.text } else { th.sub });
     let tip = if image_only { "Bild als Vorlage anhängen (oder hierher ziehen)" } else { "Dateien oder Bilder anhängen (oder hierher ziehen)" };
+    let pick_id = ui.id().with(("ai_pick", image_only));
+    let mut picked: Vec<PathBuf> = Vec::new();
     if resp.on_hover_text(tip).clicked() {
-        let d = rfd::FileDialog::new();
-        let d = if image_only { d.add_filter("Bild", &["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"]) } else { d };
-        let picked: Vec<PathBuf> = if image_only { d.pick_file().into_iter().collect() } else { d.pick_files().unwrap_or_default() };
+        if cfg!(target_os = "android") {
+            // Android: kein Systemdialog über rfd – eingebauter Dateidialog
+            ui::file_picker_open(ui.ctx(), pick_id);
+        } else {
+            let d = rfd::FileDialog::new();
+            let d = if image_only { d.add_filter("Bild", &["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"]) } else { d };
+            picked = if image_only { d.pick_file().into_iter().collect() } else { d.pick_files().unwrap_or_default() };
+        }
+    }
+    if let Some(v) = ui::file_picker(ui.ctx(), th, pick_id, image_only) {
+        picked = v;
+    }
+    {
         for p in picked {
+
             if image_only {
                 attach.clear();
             }

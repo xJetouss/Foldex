@@ -46,6 +46,19 @@ struct State {
     fade_out: bool,
     /// angehängte Videos (ganz, nach dem ersten)
     clips: Vec<Clip>,
+    /// spiegeln: waagerecht, senkrecht
+    flip_h: bool,
+    flip_v: bool,
+    /// Farbfilter (Index in `FILTERS`)
+    filter: u8,
+    /// Helligkeit, Kontrast, Sättigung: −1 … 1 (0 = unverändert)
+    bright: f32,
+    contrast: f32,
+    sat: f32,
+    /// Seitenverhältnis zuschneiden (Index in `CROPS`)
+    crop: u8,
+    /// Lautheit angleichen (EBU R128)
+    loudnorm: bool,
 }
 
 /// Text im Video
@@ -56,33 +69,96 @@ struct TextItem {
     end: f64,
     /// 0 oben, 1 Mitte, 2 unten
     pos: u8,
-    /// 0 klein, 1 mittel, 2 groß
+    /// 0 klein, 1 mittel, 2 groß, 3 riesig
     size: u8,
-    /// 0 weiß, 1 gelb, 2 schwarz
-    color: u8,
+    /// Schriftfarbe
+    color: [u8; 3],
+    /// 0 Kontur, 1 Box, 2 Schatten, 3 schlicht
+    style: u8,
+    /// Farbe der Box (Stil 1)
+    bg: [u8; 3],
+    /// Schrift (Index in `VFONTS`)
+    font: u8,
     /// 0 keine, 1 einblenden, 2 hochgleiten, 3 von links
     anim: u8,
 }
 
 const TEXT_POS: [&str; 3] = ["Oben", "Mitte", "Unten"];
-const TEXT_SIZE: [&str; 3] = ["Klein", "Mittel", "Groß"];
-const TEXT_COLOR: [&str; 3] = ["Weiß", "Gelb", "Schwarz"];
+const TEXT_SIZE: [&str; 4] = ["Klein", "Mittel", "Groß", "Riesig"];
+const TEXT_STYLE: [&str; 4] = ["Kontur", "Box", "Schatten", "Schlicht"];
 const TEXT_ANIM: [&str; 4] = ["Keine", "Sanft einblenden", "Hochgleiten", "Von links"];
+/// Text-Themes: (Name, Schriftfarbe, Stil, Boxfarbe, Schrift, Größe)
+const TEXT_THEMES: &[(&str, [u8; 3], u8, [u8; 3], u8, u8)] = &[
+    ("Standard", [255, 255, 255], 0, [0, 0, 0], 0, 1),
+    ("Untertitel", [255, 255, 255], 1, [0, 0, 0], 0, 0),
+    ("Kino", [255, 214, 10], 0, [0, 0, 0], 0, 1),
+    ("Titel", [255, 255, 255], 2, [0, 0, 0], 1, 3),
+    ("Neon", [0, 240, 255], 2, [0, 0, 0], 0, 2),
+    ("Notiz", [24, 24, 24], 1, [255, 255, 255], 0, 1),
+    ("Warnung", [255, 255, 255], 1, [220, 38, 38], 1, 1),
+    ("Retro", [255, 120, 200], 0, [0, 0, 0], 2, 2),
+];
+/// Schriften für Videotexte: (Name, Datei); "" = Standardschrift. Fehlt eine Datei, gilt die Standardschrift.
+#[cfg(target_os = "android")]
+const VFONTS: &[(&str, &str)] = &[
+    ("Standard", ""),
+    ("Serif", "/system/fonts/NotoSerif-Bold.ttf"),
+    ("Mono", "/system/fonts/DroidSansMono.ttf"),
+    ("Handschrift", "/system/fonts/ComingSoon.ttf"),
+    ("Schreibmaschine", "/system/fonts/CutiveMono.ttf"),
+];
+#[cfg(not(target_os = "android"))]
+const VFONTS: &[(&str, &str)] = &[
+    ("Standard", ""),
+    ("Fett", r"C:\Windows\Fonts\segoeuib.ttf"),
+    ("Mono", r"C:\Windows\Fonts\consola.ttf"),
+    ("Impact", r"C:\Windows\Fonts\impact.ttf"),
+    ("Georgia", r"C:\Windows\Fonts\georgia.ttf"),
+    ("Comic", r"C:\Windows\Fonts\comic.ttf"),
+    ("Arial Black", r"C:\Windows\Fonts\ariblk.ttf"),
+];
+/// Farbfilter: (Name, ffmpeg-Filter, Vorschau-Tönung)
+const FILTERS: &[(&str, &str, [u8; 3])] = &[
+    ("Kein Filter", "", [255, 255, 255]),
+    ("Schwarzweiß", "hue=s=0", [235, 235, 235]),
+    ("Sepia", "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131", [255, 226, 186]),
+    ("Warm", "colorbalance=rs=.12:gs=.03:bs=-.12", [255, 236, 214]),
+    ("Kalt", "colorbalance=rs=-.1:bs=.12", [214, 232, 255]),
+    ("Lebendig", "eq=saturation=1.45:contrast=1.08", [255, 255, 255]),
+    ("Verblasst", "eq=saturation=0.7:contrast=0.85:brightness=0.04", [240, 240, 240]),
+];
+/// Seitenverhältnis zuschneiden: (Name, Breite/Höhe; 0 = Original)
+const CROPS: &[(&str, f64)] = &[("Original", 0.0), ("16:9", 16.0 / 9.0), ("9:16 (Hochformat)", 9.0 / 16.0), ("1:1 (Quadrat)", 1.0), ("4:3", 4.0 / 3.0), ("4:5", 0.8)];
 /// Dauer der Text- und Ein-/Ausblend-Animationen (Sekunden)
 const ANIM: f64 = 0.4;
 const FADE: f64 = 0.6;
 
 impl TextItem {
+    fn new(text: String, start: f64, end: f64) -> TextItem {
+        TextItem { text, start, end, pos: 2, size: 1, color: [255, 255, 255], style: 0, bg: [0, 0, 0], font: 0, anim: 1 }
+    }
     fn rgba(&self) -> [u8; 4] {
-        match self.color {
-            1 => [255, 214, 10, 255],
-            2 => [0, 0, 0, 255],
-            _ => [255, 255, 255, 255],
-        }
+        [self.color[0], self.color[1], self.color[2], 255]
     }
     /// Schriftgröße im Verhältnis zur Bildhöhe
     fn rel(&self) -> f32 {
-        [0.05, 0.075, 0.11][self.size.min(2) as usize]
+        [0.05, 0.075, 0.11, 0.16][self.size.min(3) as usize]
+    }
+    fn apply_theme(&mut self, k: usize) {
+        if let Some(&(_, c, s, bg, f, z)) = TEXT_THEMES.get(k) {
+            self.color = c;
+            self.style = s;
+            self.bg = bg;
+            self.font = f;
+            self.size = z;
+        }
+    }
+    /// Schlüssel für das zwischengespeicherte Vorschaubild
+    fn key(&self, px: u32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&self.text, self.color, self.style, self.bg, self.font, px).hash(&mut h);
+        h.finish()
     }
 }
 
@@ -141,7 +217,34 @@ impl State {
     }
     /// ohne Neukodierung möglich: ein Abschnitt, sonst nichts geändert
     fn copyable(&self) -> bool {
-        self.segs.len() == 1 && !self.mute && self.gain_db == 0.0 && self.speed == 1.0 && self.rotate == 0 && self.height == 0 && !self.extras()
+        self.segs.len() == 1 && !self.mute && self.gain_db == 0.0 && self.speed == 1.0 && self.rotate == 0 && self.height == 0 && !self.extras() && !self.look()
+    }
+    /// Bild- oder Tonänderungen ohne eigenen Graph (Spiegeln, Filter, Farbe, Zuschnitt, Lautheit)
+    fn look(&self) -> bool {
+        self.flip_h || self.flip_v || self.filter != 0 || self.bright != 0.0 || self.contrast != 0.0 || self.sat != 0.0 || self.crop != 0 || self.loudnorm
+    }
+    /// Startzustand: ganzes Video, nichts geändert
+    fn whole(len: f64) -> State {
+        State {
+            segs: vec![(0.0, len)],
+            mute: false,
+            gain_db: 0.0,
+            speed: 1.0,
+            rotate: 0,
+            height: 0,
+            texts: Vec::new(),
+            fade_in: false,
+            fade_out: false,
+            clips: Vec::new(),
+            flip_h: false,
+            flip_v: false,
+            filter: 0,
+            bright: 0.0,
+            contrast: 0.0,
+            sat: 0.0,
+            crop: 0,
+            loudnorm: false,
+        }
     }
     /// Texte, Blenden oder angehängte Clips: eigener Filter-Graph
     fn extras(&self) -> bool {
@@ -186,6 +289,14 @@ pub struct VideoEditor {
     view: (f64, f64),
     /// Schrift für die Texte
     font: Option<ab_glyph::FontVec>,
+    /// weitere Schriften (Index in `VFONTS`), bei Bedarf geladen
+    fonts: std::collections::HashMap<u8, Option<ab_glyph::FontVec>>,
+    /// Vorschaubilder der Texte (gleiches Aussehen wie beim Speichern)
+    text_tex: std::collections::HashMap<u64, TextureHandle>,
+    /// Text, dessen Stil-Einstellungen offen sind
+    text_open: Option<usize>,
+    /// Höhe des Videos (Trennlinie zur Werkzeugleiste verschoben); None = automatisch
+    video_h: Option<f32>,
 }
 
 impl VideoEditor {
@@ -209,7 +320,7 @@ impl VideoEditor {
             player,
             thumbs: vec![None; THUMBS],
             thumbs_rx: Some(thumbnails(path, info.duration, ctx)),
-            st: State { segs: vec![(0.0, info.duration)], mute: false, gain_db: 0.0, speed: 1.0, rotate: 0, height: 0, texts: Vec::new(), fade_in: false, fade_out: false, clips: Vec::new() },
+            st: State::whole(info.duration),
             undo: Vec::new(),
             redo: Vec::new(),
             sel: None,
@@ -222,7 +333,56 @@ impl VideoEditor {
             job: None,
             msg: None,
             modified: false, view: (0.0, f64::MAX), font: crate::imgedit::load_font(),
+            fonts: std::collections::HashMap::new(),
+            text_tex: std::collections::HashMap::new(),
+            text_open: None,
+            video_h: None,
         })
+    }
+
+    /// Schrift `i` laden (einmal); fehlt sie, bleibt es bei der Standardschrift
+    fn ensure_font(&mut self, i: u8) {
+        if i == 0 || self.fonts.contains_key(&i) {
+            return;
+        }
+        let f = VFONTS.get(i as usize).filter(|f| !f.1.is_empty()).and_then(|f| std::fs::read(f.1).ok()).and_then(|b| ab_glyph::FontVec::try_from_vec(b).ok());
+        self.fonts.insert(i, f);
+    }
+
+    fn font_ref(&self, i: u8) -> Option<&ab_glyph::FontVec> {
+        self.fonts.get(&i).and_then(Option::as_ref).or(self.font.as_ref())
+    }
+
+    /// Aktuelles Bild als PNG neben dem Video speichern
+    fn snapshot(&mut self) {
+        let Some(ff) = crate::convert::ffmpeg() else {
+            self.msg = Some((true, "ffmpeg ist nicht installiert".into()));
+            return;
+        };
+        let t = self.st.to_src(self.pos());
+        let dir = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let stem = self.path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let stamp = hms(t).replace(':', "-");
+        let mut k = 1;
+        let mut dst = dir.join(format!("{stem} {stamp}.png"));
+        while dst.exists() {
+            k += 1;
+            dst = dir.join(format!("{stem} {stamp} ({k}).png"));
+        }
+        let mut vf: Vec<&str> = Vec::new();
+        if self.st.flip_h {
+            vf.push("hflip");
+        }
+        if self.st.flip_v {
+            vf.push("vflip");
+        }
+        let mut args: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "error".into(), "-y".into(), "-ss".into(), format!("{t:.3}"), "-i".into(), self.path.to_string_lossy().into_owned(), "-frames:v".into(), "1".into()];
+        if !vf.is_empty() {
+            args.extend(["-vf".into(), vf.join(",")]);
+        }
+        args.push(dst.to_string_lossy().into_owned());
+        let ok = crate::convert::quiet(&ff).args(&args).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        self.msg = Some(if ok { (false, format!("Standbild gespeichert: {}", dst.display())) } else { (true, "Standbild ließ sich nicht speichern".into()) });
     }
 
     /// Nur für Bildschirmfotos: ein Stück herausschneiden, Auswahl setzen
@@ -415,16 +575,35 @@ impl VideoEditor {
             });
         });
         ui.add_space(8.0);
-        // Video
+        // Video – Höhe lässt sich an der Trennlinie darunter ziehen (Doppelklick = automatisch)
         let phone = rect.width() < 600.0;
-        let video_h = if phone { (ui.available_height() * 0.34).max(140.0) } else { (ui.available_height() - 210.0).max(120.0) };
+        let avail_h = ui.available_height();
+        let auto_h = if phone { (avail_h * 0.34).max(140.0) } else { (avail_h - 210.0).max(120.0) };
+        let video_h = self.video_h.unwrap_or(auto_h).clamp(100.0, (avail_h - 160.0).max(100.0));
         let (vr, _) = ui.allocate_exact_size(vec2(ui.available_width(), video_h), egui::Sense::hover());
         let a = self.player.aspect();
         let (w, h) = if vr.width() / vr.height() > a { (vr.height() * a, vr.height()) } else { (vr.width(), vr.width() / a) };
         let vbox = Rect::from_center_size(vr.center(), vec2(w, h));
         ui.painter().rect_filled(vr, crate::ui::rad(8.0), Color32::BLACK);
         let was = self.player.is_paused();
+        // Vorschau: Spiegeln und Farbe ungefähr wie beim Speichern
+        self.player.flip = (self.st.flip_h, self.st.flip_v);
+        let tc = FILTERS.get(self.st.filter as usize).map_or([255; 3], |f| f.2);
+        let lum = (1.0 + self.st.bright.min(0.0) * 0.6).clamp(0.3, 1.0);
+        self.player.tint = Color32::from_rgb((tc[0] as f32 * lum) as u8, (tc[1] as f32 * lum) as u8, (tc[2] as f32 * lum) as u8);
         self.player.video(ui, vbox);
+        // Zuschnitt auf ein Seitenverhältnis: Bereich außerhalb abdunkeln
+        if let Some(&(_, ar)) = CROPS.get(self.st.crop as usize).filter(|c| c.1 > 0.0) {
+            let ar = ar as f32;
+            let keep = if vbox.width() / vbox.height() > ar { Rect::from_center_size(vbox.center(), vec2(vbox.height() * ar, vbox.height())) } else { Rect::from_center_size(vbox.center(), vec2(vbox.width(), vbox.width() / ar)) };
+            let dim = Color32::from_black_alpha(170);
+            let pnt = ui.painter();
+            pnt.rect_filled(Rect::from_min_max(vbox.min, pos2(keep.left(), vbox.bottom())), 0.0, dim);
+            pnt.rect_filled(Rect::from_min_max(pos2(keep.right(), vbox.top()), vbox.max), 0.0, dim);
+            pnt.rect_filled(Rect::from_min_max(pos2(keep.left(), vbox.top()), pos2(keep.right(), keep.top())), 0.0, dim);
+            pnt.rect_filled(Rect::from_min_max(pos2(keep.left(), keep.bottom()), pos2(keep.right(), vbox.bottom())), 0.0, dim);
+            pnt.rect_stroke(keep, 0.0, Stroke::new(1.0, Color32::from_white_alpha(140)));
+        }
         self.paint_texts(ui, vbox);
         // Klick ins Bild hat Abspielen/Pause umgeschaltet: Stelle im bearbeiteten Stück mitführen
         if was && !self.player.is_paused() {
@@ -433,7 +612,21 @@ impl VideoEditor {
         } else if !was && self.player.is_paused() {
             self.cursor = self.st.to_edit(self.player.pos()).unwrap_or(self.cursor);
         }
-        ui.add_space(8.0);
+        // Trennlinie: Video größer/kleiner ziehen
+        let (sr, sresp) = ui.allocate_exact_size(vec2(ui.available_width(), if phone { 18.0 } else { 12.0 }), egui::Sense::click_and_drag());
+        let hot = sresp.hovered() || sresp.dragged();
+        let grip = Rect::from_center_size(sr.center(), vec2(if phone { 56.0 } else { 44.0 }, if hot { 5.0 } else { 4.0 }));
+        ui.painter().rect_filled(grip, 3.0, if hot { th.accent } else { th.line });
+        if sresp.dragged() {
+            self.video_h = Some((video_h + sresp.drag_delta().y).clamp(100.0, (avail_h - 160.0).max(100.0)));
+        }
+        if sresp.double_clicked() {
+            self.video_h = None;
+        }
+        let sresp = sresp.on_hover_text(crate::i18n::tr("Ziehen: Video größer oder kleiner · Doppelklick: automatisch"));
+        if hot {
+            sresp.ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
         // Zeitleiste
         let (tr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 74.0), egui::Sense::click_and_drag());
         self.timeline(ui, th, tr, &resp);
@@ -493,6 +686,10 @@ impl VideoEditor {
             if self.st.rotate != 0 {
                 ui.label(egui::RichText::new(format!("{}°", self.st.rotate)).color(th.accent)).on_hover_text(crate::i18n::tr("Wird beim Speichern angewendet"));
             }
+            vsep(ui, th);
+            if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Pictures), "Standbild", true, false).on_hover_text(crate::i18n::tr("Aktuelles Bild als PNG neben dem Video speichern")).clicked() {
+                self.snapshot();
+            }
         });
         ui.add_space(8.0);
         // Ton, Geschwindigkeit, Ausgabe; darunter Texte, Blenden, Clips – scrollbar, damit es aufs Handy passt
@@ -500,11 +697,17 @@ impl VideoEditor {
         let rest = ui.available_height().max(60.0);
         let mut add_clip: Option<PathBuf> = None;
         egui::ScrollArea::vertical().id_salt("vid_rest").max_height(rest).auto_shrink([false, true]).show(ui, |ui| {
+        let section = |ui: &mut egui::Ui, t: &str| {
+            ui.add_space(2.0);
+            ui.label(egui::RichText::new(crate::i18n::tr(t)).size(12.0).strong().color(th.sub));
+        };
+        section(ui, "Ton, Tempo und Ausgabe");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             ui.add_enabled_ui(self.info.has_audio, |ui| {
                 ui.checkbox(&mut st.mute, crate::i18n::tr("Stumm"));
                 ui.add_enabled(!st.mute, egui::Slider::new(&mut st.gain_db, -30.0..=20.0).suffix(" dB").text(crate::i18n::tr("Lautstärke")));
+                ui.add_enabled(!st.mute, egui::Checkbox::new(&mut st.loudnorm, crate::i18n::tr("Lautheit angleichen"))).on_hover_text(crate::i18n::tr("Leise und laute Stellen auf eine gleichmäßige Lautstärke bringen (wie bei Streaming-Diensten)"));
             });
             ui.add(egui::Slider::new(&mut st.speed, 0.25..=4.0).logarithmic(true).suffix("×").fixed_decimals(2).text(crate::i18n::tr("Tempo")));
             egui::ComboBox::from_id_salt("vid_h").selected_text(HEIGHTS.iter().find(|h| h.0 == st.height).map_or("", |h| h.1)).show_ui(ui, |ui| {
@@ -522,12 +725,42 @@ impl VideoEditor {
                 .on_hover_text(crate::i18n::tr("Ohne Neukodierung – in Sekunden fertig. Geschnitten wird am Schlüsselbild vor dem Anfang: Je nach Video beginnt das Ergebnis etwas (bis einige Sekunden) früher. Nur bei einem Abschnitt ohne weitere Änderungen."));
         });
         ui.add_space(8.0);
+        // Bild: Spiegeln, Zuschnitt, Filter, Farbe
+        section(ui, "Bild");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.toggle_value(&mut st.flip_h, crate::i18n::tr("⇆ Spiegeln")).on_hover_text(crate::i18n::tr("Waagerecht spiegeln"));
+            ui.toggle_value(&mut st.flip_v, crate::i18n::tr("⇅ Kopfüber")).on_hover_text(crate::i18n::tr("Senkrecht spiegeln"));
+            egui::ComboBox::from_id_salt("vid_crop").selected_text(crate::i18n::tr(CROPS.get(st.crop as usize).map_or("Original", |c| c.0))).show_ui(ui, |ui| {
+                for (i, (n, _)) in CROPS.iter().enumerate() {
+                    ui.selectable_value(&mut st.crop, i as u8, crate::i18n::tr(n));
+                }
+            }).response.on_hover_text(crate::i18n::tr("Seitenverhältnis: auf die Mitte zuschneiden"));
+            egui::ComboBox::from_id_salt("vid_filter").selected_text(crate::i18n::tr(FILTERS.get(st.filter as usize).map_or("Kein Filter", |f| f.0))).show_ui(ui, |ui| {
+                for (i, (n, _, _)) in FILTERS.iter().enumerate() {
+                    ui.selectable_value(&mut st.filter, i as u8, crate::i18n::tr(n));
+                }
+            });
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            ui.add(egui::Slider::new(&mut st.bright, -1.0..=1.0).fixed_decimals(2).text(crate::i18n::tr("Helligkeit")));
+            ui.add(egui::Slider::new(&mut st.contrast, -1.0..=1.0).fixed_decimals(2).text(crate::i18n::tr("Kontrast")));
+            ui.add(egui::Slider::new(&mut st.sat, -1.0..=1.0).fixed_decimals(2).text(crate::i18n::tr("Sättigung")));
+            if (st.bright != 0.0 || st.contrast != 0.0 || st.sat != 0.0) && ui.small_button(crate::i18n::tr("Zurücksetzen")).clicked() {
+                st.bright = 0.0;
+                st.contrast = 0.0;
+                st.sat = 0.0;
+            }
+        });
+        ui.add_space(8.0);
         // Texte, Blenden, Clips
+        section(ui, "Text, Übergänge und Clips");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if edicons::labeled(ui, th, E::Text, "Text", "Text einfügen – an der Auswahl bzw. für 3 Sekunden ab der Abspielstelle", true, false).clicked() {
                 let (a, b) = self.sel.filter(|s| s.1 - s.0 > 0.2).unwrap_or((self.cursor, (self.cursor + 3.0).min(st.total())));
-                st.texts.push(TextItem { text: crate::i18n::tr("Dein Text").into(), start: a, end: b.max(a + 0.5), pos: 2, size: 1, color: 0, anim: 1 });
+                st.texts.push(TextItem::new(crate::i18n::tr("Dein Text").into(), a, b.max(a + 0.5)));
             }
             let resp = crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Plus), "Clip anhängen", true, true);
             let pid = ui.id().with("vid_clip");
@@ -563,14 +796,19 @@ impl VideoEditor {
         if let Some(k) = drop_clip {
             st.clips.remove(k);
         }
-        // Texte: je Text eine kleine Karte
+        // Texte: je Text eine kleine Karte – Text und Zeitraum; Aussehen hinter dem Einstellungsknopf
         let total = st.total();
         let mut drop_text: Option<usize> = None;
+        let mut open = self.text_open;
         for (k, t) in st.texts.iter_mut().enumerate() {
             egui::Frame::none().fill(th.field).rounding(crate::ui::rad(8.0)).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                let is_open = open == Some(k);
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut t.text).desired_width((ui.available_width() - 44.0).max(80.0)));
+                    ui.add(egui::TextEdit::singleline(&mut t.text).desired_width((ui.available_width() - 84.0).max(80.0)));
+                    if crate::ui::tool_btn(ui, th, crate::ui::Ic::Gear, "Aussehen: Theme, Farbe, Schrift, Position, Animation", true, is_open).clicked() {
+                        open = if is_open { None } else { Some(k) };
+                    }
                     if edicons::btn(ui, th, E::Trash, "Text entfernen", true).clicked() {
                         drop_text = Some(k);
                     }
@@ -583,20 +821,78 @@ impl VideoEditor {
                             t.end = b;
                         }
                     }
-                    for (id, opts, v) in [("p", &TEXT_POS[..], &mut t.pos), ("s", &TEXT_SIZE[..], &mut t.size), ("c", &TEXT_COLOR[..], &mut t.color), ("a", &TEXT_ANIM[..], &mut t.anim)] {
-                        egui::ComboBox::from_id_salt(("vt", k, id)).selected_text(crate::i18n::tr(opts[(*v as usize).min(opts.len() - 1)])).show_ui(ui, |ui| {
-                            for (i, o) in opts.iter().enumerate() {
-                                ui.selectable_value(v, i as u8, crate::i18n::tr(o));
+                });
+                if is_open {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    // Themes: ein Klick setzt Farbe, Stil, Schrift und Größe
+                    ui.label(egui::RichText::new(crate::i18n::tr("Theme")).size(12.0).color(th.sub));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        for (i, (name, c, s, bg, _, _)) in TEXT_THEMES.iter().enumerate() {
+                            let on = t.color == *c && t.style == *s && (*s != 1 || t.bg == *bg);
+                            let fill = if *s == 1 { Color32::from_rgb(bg[0], bg[1], bg[2]) } else { Color32::from_gray(40) };
+                            let b = egui::Button::new(egui::RichText::new(crate::i18n::tr(name)).size(12.5).strong().color(Color32::from_rgb(c[0], c[1], c[2])))
+                                .fill(fill)
+                                .stroke(Stroke::new(if on { 2.0 } else { 1.0 }, if on { th.accent } else { th.line }))
+                                .rounding(crate::ui::rad(8.0))
+                                .min_size(vec2(0.0, 30.0));
+                            if ui.add(b).clicked() {
+                                t.apply_theme(i);
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    egui::Grid::new(("vt_grid", k)).num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                        ui.label(crate::i18n::tr("Farbe"));
+                        ui.horizontal(|ui| {
+                            ui.color_edit_button_srgb(&mut t.color);
+                            for c in [[255, 255, 255], [255, 214, 10], [0, 240, 255], [255, 80, 80], [120, 230, 120], [24, 24, 24]] {
+                                let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
+                                ui.painter().circle_filled(r.center(), 9.0, Color32::from_rgb(c[0], c[1], c[2]));
+                                ui.painter().circle_stroke(r.center(), 9.0, Stroke::new(if t.color == c { 2.0 } else { 1.0 }, if t.color == c { th.accent } else { th.line }));
+                                if resp.clicked() {
+                                    t.color = c;
+                                }
                             }
                         });
-                    }
-                });
+                        ui.end_row();
+                        ui.label(crate::i18n::tr("Stil"));
+                        ui.horizontal(|ui| {
+                            for (i, n) in TEXT_STYLE.iter().enumerate() {
+                                ui.selectable_value(&mut t.style, i as u8, crate::i18n::tr(n));
+                            }
+                            if t.style == 1 {
+                                ui.color_edit_button_srgb(&mut t.bg).on_hover_text(crate::i18n::tr("Farbe der Box"));
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(crate::i18n::tr("Schrift"));
+                        egui::ComboBox::from_id_salt(("vt_font", k)).selected_text(VFONTS.get(t.font as usize).map_or("Standard", |f| f.0)).show_ui(ui, |ui| {
+                            for (i, (n, _)) in VFONTS.iter().enumerate() {
+                                ui.selectable_value(&mut t.font, i as u8, *n);
+                            }
+                        });
+                        ui.end_row();
+                        for (label, id, opts, v) in [("Position", "p", &TEXT_POS[..], &mut t.pos), ("Größe", "s", &TEXT_SIZE[..], &mut t.size), ("Animation", "a", &TEXT_ANIM[..], &mut t.anim)] {
+                            ui.label(crate::i18n::tr(label));
+                            egui::ComboBox::from_id_salt(("vt", k, id)).selected_text(crate::i18n::tr(opts[(*v as usize).min(opts.len() - 1)])).show_ui(ui, |ui| {
+                                for (i, o) in opts.iter().enumerate() {
+                                    ui.selectable_value(v, i as u8, crate::i18n::tr(o));
+                                }
+                            });
+                            ui.end_row();
+                        }
+                    });
+                }
             });
             t.end = t.end.min(total).max(t.start + 0.1);
             ui.add_space(4.0);
         }
+        self.text_open = open;
         if let Some(k) = drop_text {
             st.texts.remove(k);
+            self.text_open = None;
         }
         });
         if let Some(pth) = add_clip {
@@ -779,6 +1075,13 @@ impl VideoEditor {
         if self.st.rotate == 90 || self.st.rotate == 270 {
             std::mem::swap(&mut w, &mut h);
         }
+        if let Some(&(_, ar)) = CROPS.get(self.st.crop as usize).filter(|c| c.1 > 0.0) {
+            if w as f64 / h as f64 > ar {
+                w = ((h as f64 * ar) / 2.0).floor() as u32 * 2;
+            } else {
+                h = ((w as f64 / ar) / 2.0).floor() as u32 * 2;
+            }
+        }
         if self.st.height > 0 && self.st.height < h {
             w = ((w as f64 * self.st.height as f64 / h as f64) / 2.0).round() as u32 * 2;
             h = self.st.height;
@@ -786,10 +1089,19 @@ impl VideoEditor {
         (w / 2 * 2, h / 2 * 2)
     }
 
-    /// Vorschau der Texte über dem Video (mit Animation, an der Abspielstelle)
-    fn paint_texts(&self, ui: &egui::Ui, vbox: Rect) {
+    /// Vorschau der Texte über dem Video (mit Animation, an der Abspielstelle). Die Texte werden genauso
+    /// gezeichnet wie beim Speichern (gleiche Schrift, Box, Kontur, Schatten) und als Textur zwischengespeichert.
+    fn paint_texts(&mut self, ui: &egui::Ui, vbox: Rect) {
         let now = self.pos();
         let p = ui.painter_at(vbox);
+        let ppp = ui.ctx().pixels_per_point();
+        if self.text_tex.len() > 48 {
+            self.text_tex.clear();
+        }
+        let fonts: Vec<u8> = self.st.texts.iter().map(|t| t.font).collect();
+        for f in fonts {
+            self.ensure_font(f);
+        }
         for t in &self.st.texts {
             if now < t.start || now > t.end || t.text.trim().is_empty() {
                 continue;
@@ -801,22 +1113,27 @@ impl VideoEditor {
                 3 => (k, 0.0, -(1.0 - k) * vbox.width() * 0.3),
                 _ => (1.0, 0.0, 0.0),
             };
-            let font = FontId::proportional((vbox.height() * t.rel()).max(8.0));
-            let c = t.rgba();
-            let col = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * alpha) as u8);
-            let shadow = if t.color == 2 { Color32::from_white_alpha((160.0 * alpha) as u8) } else { Color32::from_black_alpha((170.0 * alpha) as u8) };
-            let y = match t.pos {
-                0 => vbox.top() + vbox.height() * 0.08,
-                1 => vbox.center().y,
-                _ => vbox.bottom() - vbox.height() * 0.12,
-            } + dy;
-            let at = pos2(vbox.center().x + dx, y);
-            for o in [vec2(1.5, 1.5), vec2(-1.5, 1.5), vec2(1.5, -1.5), vec2(-1.5, -1.5)] {
-                p.text(at + o, egui::Align2::CENTER_CENTER, &t.text, font.clone(), shadow);
+            let px = (vbox.height() * t.rel() * ppp).max(8.0).round() as u32;
+            let key = t.key(px);
+            if !self.text_tex.contains_key(&key) {
+                let Some(font) = self.fonts.get(&t.font).and_then(Option::as_ref).or(self.font.as_ref()) else { continue };
+                let img = text_image(font, &t.text, px as f32, t.rgba(), t.style, t.bg);
+                let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                self.text_tex.insert(key, ui.ctx().load_texture(format!("vtext{key}"), ci, egui::TextureOptions::LINEAR));
             }
-            p.text(at, egui::Align2::CENTER_CENTER, &t.text, font, col);
+            let Some(tex) = self.text_tex.get(&key) else { continue };
+            let size = tex.size_vec2() / ppp;
+            let x = vbox.center().x - size.x / 2.0 + dx;
+            let y = match t.pos {
+                0 => vbox.top() + vbox.height() * 0.06,
+                1 => vbox.center().y - size.y / 2.0,
+                _ => vbox.top() + vbox.height() * 0.9 - size.y,
+            } + dy;
+            let r = Rect::from_min_size(pos2(x, y), size);
+            p.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha((255.0 * alpha) as u8));
         }
     }
+
 
     /// Mit ffmpeg speichern. Schnell (ohne Neukodierung), wenn möglich und gewünscht; sonst neu kodieren.
     /// `overwrite`: erst in eine temporäre Datei, dann ersetzen.
@@ -842,9 +1159,13 @@ impl VideoEditor {
             // Texte als Bilder (eigene Schrift – ffmpeg braucht so keine Schrift-Bibliothek)
             let tmpdir = std::env::temp_dir().join(format!("foldex_vtext_{}", std::process::id()));
             let _ = std::fs::create_dir_all(&tmpdir);
+            let fonts: Vec<u8> = self.st.texts.iter().map(|t| t.font).collect();
+            for f in fonts {
+                self.ensure_font(f);
+            }
             for (k, t) in self.st.texts.iter().enumerate() {
-                let Some(font) = &self.font else { break };
-                let img = text_image(font, &t.text, (h as f32 * t.rel()).max(12.0), t.rgba());
+                let Some(font) = self.font_ref(t.font) else { break };
+                let img = text_image(font, &t.text, (h as f32 * t.rel()).max(12.0), t.rgba(), t.style, t.bg);
                 let f = tmpdir.join(format!("t{k}.png"));
                 if img.save(&f).is_ok() {
                     text_pngs.push(f);
@@ -985,6 +1306,21 @@ fn filter_graph(st: &State, audio: bool) -> String {
         270 => v.push("transpose=2".into()),
         _ => {}
     }
+    if st.flip_h {
+        v.push("hflip".into());
+    }
+    if st.flip_v {
+        v.push("vflip".into());
+    }
+    if let Some(&(_, ar)) = CROPS.get(st.crop as usize).filter(|c| c.1 > 0.0) {
+        v.push(format!("crop=w='trunc(min(iw,ih*{ar:.5})/2)*2':h='trunc(min(ih,iw/{ar:.5})/2)*2'"));
+    }
+    if let Some(f) = FILTERS.get(st.filter as usize).filter(|f| !f.1.is_empty()) {
+        v.push(f.1.to_string());
+    }
+    if st.bright != 0.0 || st.contrast != 0.0 || st.sat != 0.0 {
+        v.push(format!("eq=brightness={:.3}:contrast={:.3}:saturation={:.3}", st.bright * 0.3, 1.0 + st.contrast * 0.6, (1.0 + st.sat).max(0.0)));
+    }
     if st.height > 0 {
         v.push(format!("scale=-2:{}", st.height));
     }
@@ -999,6 +1335,9 @@ fn filter_graph(st: &State, audio: bool) -> String {
         }
         if st.gain_db != 0.0 {
             a.push(format!("volume={:.2}dB", st.gain_db));
+        }
+        if st.loudnorm {
+            a.push("loudnorm=I=-16:TP=-1.5:LRA=11".into());
         }
         if a.is_empty() {
             a.push("anull".into());
@@ -1094,20 +1433,50 @@ fn extra_graph(st: &State, audio_main: bool, audio_out: bool, (w, h): (u32, u32)
     f
 }
 
-/// Text als Bild mit dunklem Rand (gut lesbar auf jedem Hintergrund)
-fn text_image(font: &ab_glyph::FontVec, text: &str, px: f32, c: [u8; 4]) -> image::RgbaImage {
+/// Text als Bild. Stil 0: Kontur (gut lesbar auf jedem Hintergrund), 1: farbige Box mit runden Ecken,
+/// 2: weicher Schatten, 3: schlicht
+fn text_image(font: &ab_glyph::FontVec, text: &str, px: f32, c: [u8; 4], style: u8, bg: [u8; 3]) -> image::RgbaImage {
     use ab_glyph::{Font, ScaleFont};
     let sf = font.as_scaled(px);
     let lines: Vec<&str> = text.lines().collect();
     let w = lines.iter().map(|l| l.chars().map(|ch| sf.h_advance(sf.glyph_id(ch))).sum::<f32>()).fold(0.0, f32::max);
     let lh = sf.height() + sf.line_gap();
-    let pad = (px * 0.15).ceil() + 2.0;
+    let pad = if style == 1 { (px * 0.35).ceil() + 2.0 } else { (px * 0.15).ceil() + 2.0 };
     let (iw, ih) = ((w + pad * 2.0).ceil().max(4.0) as u32, (lh * lines.len().max(1) as f32 + pad * 2.0).ceil().max(4.0) as u32);
     let mut img = image::RgbaImage::new(iw, ih);
-    let outline = if c[0] < 60 && c[1] < 60 && c[2] < 60 { [255, 255, 255, 200] } else { [0, 0, 0, 200] };
-    let o = (px * 0.06).max(1.0);
-    for d in [vec2(o, 0.0), vec2(-o, 0.0), vec2(0.0, o), vec2(0.0, -o), vec2(o, o), vec2(-o, -o), vec2(o, -o), vec2(-o, o)] {
-        crate::imgedit::draw_text(&mut img, font, text, pos2(pad, pad) + d, px, outline);
+    let dark = c[0] < 60 && c[1] < 60 && c[2] < 60;
+    match style {
+        1 => {
+            // Box mit abgerundeten Ecken
+            let r = (px * 0.3).max(2.0);
+            let (fw, fh) = (iw as f32, ih as f32);
+            for (x, y, p) in img.enumerate_pixels_mut() {
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let cx = fx.clamp(r, fw - r);
+                let cy = fy.clamp(r, fh - r);
+                let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
+                let a = (r - d + 0.5).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    *p = image::Rgba([bg[0], bg[1], bg[2], (220.0 * a) as u8]);
+                }
+            }
+        }
+        2 => {
+            // weicher Schatten nach rechts unten
+            let o = (px * 0.07).max(1.5);
+            let sh = if dark { [255, 255, 255, 70] } else { [0, 0, 0, 70] };
+            for d in [vec2(o, o), vec2(o * 1.4, o * 1.4), vec2(o * 0.6, o * 1.2), vec2(o * 1.2, o * 0.6), vec2(o * 1.8, o * 1.8)] {
+                crate::imgedit::draw_text(&mut img, font, text, pos2(pad, pad) + d, px, sh);
+            }
+        }
+        3 => {}
+        _ => {
+            let outline = if dark { [255, 255, 255, 200] } else { [0, 0, 0, 200] };
+            let o = (px * 0.06).max(1.0);
+            for d in [vec2(o, 0.0), vec2(-o, 0.0), vec2(0.0, o), vec2(0.0, -o), vec2(o, o), vec2(-o, -o), vec2(o, -o), vec2(-o, o)] {
+                crate::imgedit::draw_text(&mut img, font, text, pos2(pad, pad) + d, px, outline);
+            }
+        }
     }
     crate::imgedit::draw_text(&mut img, font, text, pos2(pad, pad), px, c);
     img
@@ -1181,7 +1550,7 @@ mod tests {
     use super::*;
 
     fn st(len: f64) -> State {
-        State { segs: vec![(0.0, len)], mute: false, gain_db: 0.0, speed: 1.0, rotate: 0, height: 0, texts: Vec::new(), fade_in: false, fade_out: false, clips: Vec::new() }
+        State::whole(len)
     }
 
     #[test]
@@ -1218,7 +1587,10 @@ mod tests {
         s.fade_in = true;
         s.fade_out = true;
         s.clips.push(Clip { path: PathBuf::from("b.mp4"), dur: 4.0, has_audio: false });
-        s.texts.push(TextItem { text: "Hallo".into(), start: 1.0, end: 4.0, pos: 2, size: 1, color: 0, anim: 2 });
+        let mut t = TextItem::new("Hallo".into(), 1.0, 4.0);
+        t.anim = 2;
+        s.texts.push(t);
+
         let g = extra_graph(&s, true, true, (1280, 720), 30.0, 1);
         assert!(g.contains("concat=n=2:v=1:a=1[jv][ja]"), "{g}");
         assert!(g.contains("overlay="), "{g}");

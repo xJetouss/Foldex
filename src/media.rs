@@ -18,7 +18,7 @@ use std::{
     io::{BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -37,6 +37,15 @@ const MAX_SPEED: f32 = 16.0;
 const HOLD: Duration = Duration::from_millis(400);
 /// Bedienung per Finger (Android): größere Bedienelemente
 pub const TOUCH: bool = cfg!(target_os = "android");
+
+/// Android: ganzer Bildschirm (mit Status-/Gestenleiste und Kamera-Ausschnitt) – das Vollbild-Video nutzt ihn ganz
+static FULL_SCREEN: std::sync::Mutex<Option<Rect>> = std::sync::Mutex::new(None);
+
+pub fn set_full_screen(r: Rect) {
+    if let Ok(mut f) = FULL_SCREEN.lock() {
+        *f = Some(r);
+    }
+}
 /// Vollbild: Bedienleiste so lange nach der letzten Bewegung bzw. dem letzten Tippen sichtbar
 const FS_HIDE: Duration = Duration::from_millis(2500);
 const QUALITIES: [u32; 6] = [1440, 1080, 720, 480, 360, 240];
@@ -98,7 +107,7 @@ pub fn probe(p: &Path) -> Info {
     let is_video = convert::class_of(p) == convert::Class::Video || convert::ext_of(p) == "gif";
     if let Some(fp) = convert::ffprobe() {
         let out = convert::quiet(&fp)
-            .args(["-v", "error", "-show_entries", "format=duration,bit_rate,format_long_name:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,channel_layout:stream_disposition=attached_pic", "-of", "json"])
+            .args(["-v", "error", "-show_entries", "format=duration,bit_rate,format_long_name:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,channel_layout:stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic", "-of", "json"])
             .arg(p)
             .stdin(Stdio::null())
             .output();
@@ -119,6 +128,12 @@ pub fn probe(p: &Path) -> Info {
                         info.has_video = true;
                         info.width = st["width"].as_u64().unwrap_or(0) as u32;
                         info.height = st["height"].as_u64().unwrap_or(0) as u32;
+                        // Handyvideos: hochkant gespeichert mit Drehung – ffmpeg dreht beim Dekodieren, also Maße tauschen
+                        let rot = st["side_data_list"].as_array().into_iter().flatten().find_map(|d| d["rotation"].as_f64()).or_else(|| st["tags"]["rotate"].as_str().and_then(|r| r.parse::<f64>().ok())).unwrap_or(0.0);
+                        if (rot.abs().round() as i64) % 180 == 90 {
+                            std::mem::swap(&mut info.width, &mut info.height);
+                        }
+
                         let fps = [st["avg_frame_rate"].as_str(), st["r_frame_rate"].as_str()].into_iter().flatten().map(ratio).find(|f| *f > 0.5 && *f < 400.0);
                         info.fps = fps.unwrap_or(25.0);
                         info.rows.push(("Auflösung".into(), format!("{} × {} px", info.width, info.height)));
@@ -172,17 +187,30 @@ impl Drop for Proc {
 }
 
 /// Tonquelle aus einer PCM-Pipe (Stereo, 16 Bit, 48 kHz). Endet, wenn ffmpeg fertig ist oder beendet wird.
+/// Wartet nie: Fehlen noch Daten (ffmpeg startet, ist kurz zu langsam), kommt Stille – ein blockierter
+/// Audio-Thread lässt Android (AAudio/Oboe) den Tonstrom abbrechen. Die eingefügte Stille wird in `pad`
+/// gezählt und von der Uhr des Players abgezogen, damit Bild und Ton synchron bleiben.
 struct Pipe {
     rx: Receiver<Vec<i16>>,
     buf: Vec<i16>,
     pos: usize,
+    pad: Arc<AtomicU64>,
 }
 
 impl Iterator for Pipe {
     type Item = i16;
     fn next(&mut self) -> Option<i16> {
         while self.pos >= self.buf.len() {
-            self.buf = self.rx.recv().ok()?;
+            match self.rx.try_recv() {
+                Ok(b) => self.buf = b,
+                Err(TryRecvError::Empty) => {
+                    // 10 ms Stille (Stereo, Paare bleiben erhalten)
+                    let n = (RATE as usize / 100) * 2;
+                    self.buf = vec![0; n];
+                    self.pad.fetch_add(n as u64, Ordering::Relaxed);
+                }
+                Err(TryRecvError::Disconnected) => return None,
+            }
             self.pos = 0;
         }
         self.pos += 1;
@@ -356,6 +384,8 @@ pub struct Player {
     // Ton
     stream: Option<(rodio::OutputStream, rodio::OutputStreamHandle)>,
     sink: Option<rodio::Sink>,
+    /// eingefügte Stille der ffmpeg-Tonquelle (Samples, beide Kanäle)
+    audio_pad: Option<Arc<AtomicU64>>,
     // Uhr: Medienzeit am Beginn des Abschnitts + vergangene Zeit (Tonausgabe bzw. Stoppuhr)
     base: f64,
     wall: Instant,
@@ -378,6 +408,9 @@ pub struct Player {
     // Oberfläche
     /// Standbild bis zum ersten dekodierten Bild
     pub poster: Option<egui::TextureHandle>,
+    /// Vorschau im Videoeditor: Bild spiegeln (waagerecht, senkrecht) und einfärben
+    pub flip: (bool, bool),
+    pub tint: Color32,
     /// Dekoder wurden schon einmal gestartet (vorher: Standbild, nichts läuft)
     armed: bool,
     speed: f32,
@@ -451,6 +484,7 @@ impl Player {
             ctx: ctx.clone(),
             stream: None,
             sink: None,
+            audio_pad: None,
             base: 0.0,
             wall: Instant::now(),
             paused: true,
@@ -468,6 +502,8 @@ impl Player {
             tex: None,
             procs: Vec::new(),
             poster: None,
+            flip: (false, false),
+            tint: Color32::WHITE,
             armed: false,
             speed: 1.0,
             quality: 0,
@@ -511,7 +547,10 @@ impl Player {
         }
         let t = match &self.sink {
             // Ausgabezeit × Geschwindigkeit = Medienzeit
-            Some(s) => self.base + s.get_pos().as_secs_f64() * self.speed as f64,
+            Some(s) => {
+                let pad = self.audio_pad.as_ref().map_or(0.0, |p| p.load(Ordering::Relaxed) as f64 / (RATE as f64 * 2.0));
+                self.base + (s.get_pos().as_secs_f64() - pad).max(0.0) * self.speed as f64
+            }
             None => self.base + self.wall.elapsed().as_secs_f64() * self.speed as f64,
         };
         if self.info.duration > 0.0 {
@@ -533,7 +572,9 @@ impl Player {
         self.procs.clear(); // beendet laufende ffmpeg-Prozesse → alte Pipes enden
         self.armed = true;
         self.sink = None;
+        self.audio_pad = None;
         self.frames = None;
+
         self.next = None;
         self.err = None;
         self.ended = false;
@@ -642,7 +683,9 @@ impl Player {
             }
         });
         self.procs.push(Proc(child));
-        Ok(Pipe { rx, buf: Vec::new(), pos: 0 })
+        let pad = Arc::new(AtomicU64::new(0));
+        self.audio_pad = Some(pad.clone());
+        Ok(Pipe { rx, buf: Vec::new(), pos: 0, pad })
     }
 
     fn spawn_video(&mut self, at: f64) -> Result<(), String> {
@@ -861,7 +904,10 @@ impl Player {
         if let Some(t) = self.tex.as_ref().or(self.poster.as_ref()) {
             let a = self.aspect();
             let (w, h) = if r.width() / r.height() > a { (r.height() * a, r.height()) } else { (r.width(), r.width() / a) };
-            ui.painter().image(t.id(), Rect::from_center_size(r.center(), vec2(w, h)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            let (u0, u1) = if self.flip.0 { (1.0, 0.0) } else { (0.0, 1.0) };
+            let (v0, v1) = if self.flip.1 { (1.0, 0.0) } else { (0.0, 1.0) };
+            ui.painter().image(t.id(), Rect::from_center_size(r.center(), vec2(w, h)), Rect::from_min_max(pos2(u0, v0), pos2(u1, v1)), self.tint);
+
         }
         if self.tex.is_none() && self.err.is_none() && !self.paused {
             ui.put(Rect::from_center_size(r.center(), vec2(24.0, 24.0)), egui::Spinner::new().color(Color32::from_gray(200)));
@@ -1198,21 +1244,63 @@ impl Player {
             .fixed_pos(pos2(anchor.right(), anchor.top() - 6.0))
             .constrain(true)
             .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(214.0);
-                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                egui::Frame::popup(ui.style())
+                    .fill(th.panel)
+                    .stroke(Stroke::new(1.0, th.line))
+                    .rounding(crate::ui::rad(14.0))
+                    .inner_margin(egui::Margin::same(if TOUCH { 16.0 } else { 12.0 }))
+                    .show(ui, |ui| {
+                    ui.set_width(if TOUCH { 300.0 } else { 252.0 });
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    // Überschrift mit Zahnrad
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                        gear_icon(ui.painter(), r, th.accent);
+                        ui.label(egui::RichText::new(crate::i18n::tr("Wiedergabe")).size(14.0).strong());
+                    });
+                    ui.add_space(2.0);
                     if has_video {
-                        ui.label(egui::RichText::new(crate::i18n::tr("Qualität")).size(12.0).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Qualität")).size(12.0).color(th.sub));
+                        // Stufen als Pillen in einer Reihe (bricht um)
                         ui.horizontal_wrapped(|ui| {
-                            ui.selectable_value(&mut quality, 0, "Auto");
-                            for q in &qualities {
-                                ui.selectable_value(&mut quality, *q, format!("{q}p"));
+                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                            let h = if TOUCH { 34.0 } else { 26.0 };
+                            for q in std::iter::once(0).chain(qualities.iter().copied()) {
+                                let on = quality == q;
+                                let label = if q == 0 { "Auto".to_string() } else { format!("{q}p") };
+                                let b = egui::Button::new(egui::RichText::new(label).size(12.5).color(if on { th.on_accent() } else { th.text }))
+                                    .fill(if on { th.accent } else { th.field })
+                                    .stroke(Stroke::new(1.0, if on { th.accent } else { th.line }))
+                                    .rounding(crate::ui::rad(h / 2.0))
+                                    .min_size(vec2(if TOUCH { 56.0 } else { 46.0 }, h));
+                                if ui.add(b).clicked() {
+                                    quality = q;
+                                }
                             }
                         });
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(2.0);
                     }
                     speed_ui(ui, th, &mut speed, &mut drag, &mut custom);
+                    // schnelle Wahl der üblichen Geschwindigkeiten
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                        let h = if TOUCH { 32.0 } else { 24.0 };
+                        for s in [0.5_f32, 0.75, 1.0, 1.25, 1.5, 2.0] {
+                            let on = (speed - s).abs() < 0.001 && drag.is_none();
+                            let b = egui::Button::new(egui::RichText::new(speed_label(s)).size(12.0).color(if on { th.on_accent() } else { th.text }))
+                                .fill(if on { th.accent } else { th.field })
+                                .rounding(crate::ui::rad(h / 2.0))
+                                .min_size(vec2(if TOUCH { 44.0 } else { 36.0 }, h));
+                            if ui.add(b).clicked() {
+                                speed = s;
+                                drag = None;
+                            }
+                        }
+                    });
                 });
+
             });
         self.speed_drag = drag;
         self.custom = custom;
@@ -1366,17 +1454,21 @@ impl Player {
         if !self.fullscreen {
             return;
         }
+        // Bedienelemente im sicheren Bereich, das Bild (Android) über den ganzen Bildschirm
         let screen = ctx.screen_rect();
-        egui::Area::new(egui::Id::new("pl_fullscreen")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            ui.set_min_size(screen.size());
-            ui.painter().rect_filled(screen, 0.0, Color32::BLACK);
+        let full = if TOUCH { FULL_SCREEN.lock().ok().and_then(|f| *f).filter(|f| f.contains_rect(screen)).unwrap_or(screen) } else { screen };
+        egui::Area::new(egui::Id::new("pl_fullscreen")).order(egui::Order::Foreground).constrain(false).fixed_pos(full.min).show(ctx, |ui| {
+            ui.set_min_size(full.size());
+            ui.set_clip_rect(full);
+            ui.painter().rect_filled(full, 0.0, Color32::BLACK);
             if TOUCH {
                 // Android: der Bildschirmbereich endet vor Status- und Gestenleiste – dahinter ebenfalls schwarz
                 let mut bg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("pl_fullscreen")));
                 bg.set_clip_rect(Rect::EVERYTHING);
                 bg.rect_filled(screen.expand(400.0), 0.0, Color32::BLACK);
             }
-            self.video(ui, screen);
+            self.video(ui, full);
+
             // Bedienleiste: immer sichtbar, solange pausiert ist; während der Wiedergabe bei jeder Mausbewegung
             // (egal wo) und erst nach 2,5 s ohne Bewegung ausgeblendet (offenes Menü, gedrückte Maustaste oder
             // Maus über der Leiste halten sie)

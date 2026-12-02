@@ -170,6 +170,30 @@ pub enum PreviewOut {
     Pip,
     /// Bild-in-Bild beenden und hier weiterspielen
     PipBack,
+    /// Zur vorigen/nächsten Datei derselben Art (Bild, Audio, Video) im selben Ordner wechseln
+    Goto(PathBuf),
+}
+
+/// Nachbardatei derselben Art (Bild/Audio/Video) im Ordner von `p`, `dir` = -1 oder +1, am Ende geht es von vorn los.
+pub fn sibling(p: &Path, dir: i32) -> Option<PathBuf> {
+    let class = convert::class_of(p);
+    if !matches!(class, Class::Image | Class::Audio | Class::Video) {
+        return None;
+    }
+    let parent = p.parent()?;
+    let mut v: Vec<PathBuf> = std::fs::read_dir(parent)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|q| convert::class_of(q) == class && q.is_file())
+        .collect();
+    if v.len() < 2 {
+        return None;
+    }
+    let key = |q: &PathBuf| q.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    v.sort_by(|a, b| crate::pane::natural_cmp(&key(a), &key(b)));
+    let i = v.iter().position(|q| q == p)? as i32;
+    let n = v.len() as i32;
+    Some(v[((i + dir) % n + n) as usize % n as usize].clone())
 }
 
 fn human(n: u64) -> String {
@@ -1102,11 +1126,59 @@ impl Preview {
                 }
             }
         });
+        // Vor/Zurück zur nächsten Datei derselben Art (Bild, Audio, Video)
+        if multi.is_none() && matches!(self.data, Some(Data::Image(..)) | Some(Data::Media(..))) {
+            if let Some(p) = self.target.clone() {
+                if let Some(o) = self.nav_ui(ui, th, rect, &p) {
+                    out = Some(o);
+                }
+            }
+        }
         self.draw_note(ui, rect, th);
         if let Some(pl) = &mut self.player {
             pl.fullscreen_ui(&ctx, th);
         }
         out
+    }
+
+    /// Zwei runde Pfeilknöpfe links und rechts am Rand der Vorschau. Bilder: auch Pfeiltasten links/rechts im großen Preview.
+    fn nav_ui(&mut self, ui: &mut egui::Ui, th: &Theme, rect: Rect, p: &Path) -> Option<PreviewOut> {
+        let d = if media::TOUCH { 44.0 } else { 34.0 };
+        let y = rect.center().y;
+        let mut go = 0;
+        for (dir, x) in [(-1, rect.left() + 8.0 + d / 2.0), (1, rect.right() - 8.0 - d / 2.0)] {
+            let r = Rect::from_center_size(pos2(x, y), vec2(d, d));
+            let resp = ui.interact(r, ui.id().with(("pv_nav", dir)), egui::Sense::click());
+            let hot = resp.hovered();
+            let bg = if hot { th.accent } else { Color32::from_black_alpha(140) };
+            let painter = ui.painter();
+            painter.circle_filled(r.center(), d / 2.0, bg);
+            painter.circle_stroke(r.center(), d / 2.0, Stroke::new(1.0, Color32::from_white_alpha(40)));
+            // Chevron
+            let c = r.center();
+            let s = d * 0.16;
+            let pts = if dir < 0 { [pos2(c.x + s * 0.6, c.y - s * 1.3), pos2(c.x - s * 0.7, c.y), pos2(c.x + s * 0.6, c.y + s * 1.3)] } else { [pos2(c.x - s * 0.6, c.y - s * 1.3), pos2(c.x + s * 0.7, c.y), pos2(c.x - s * 0.6, c.y + s * 1.3)] };
+            painter.line_segment([pts[0], pts[1]], Stroke::new(2.2, Color32::WHITE));
+            painter.line_segment([pts[1], pts[2]], Stroke::new(2.2, Color32::WHITE));
+            let tip = if dir < 0 { crate::i18n::tr("Vorherige Datei") } else { crate::i18n::tr("Nächste Datei") };
+            if resp.on_hover_text(tip).clicked() {
+                go = dir;
+            }
+        }
+        // Pfeiltasten nur bei Bildern im großen Preview (bei Audio/Video spulen sie)
+        if go == 0 && self.big && matches!(self.data, Some(Data::Image(..))) && ui.ctx().memory(|m| m.focused().is_none()) {
+            ui.input(|i| {
+                if i.key_pressed(egui::Key::ArrowLeft) {
+                    go = -1;
+                } else if i.key_pressed(egui::Key::ArrowRight) {
+                    go = 1;
+                }
+            });
+        }
+        if go != 0 {
+            return sibling(p, go).map(PreviewOut::Goto);
+        }
+        None
     }
 
     /// Audio/Video: Bild bzw. Cover und Wellenform, darunter immer die Bedienleiste des Players. Der Player

@@ -243,7 +243,8 @@ impl ImageEditor {
             tex: None,
             dirty: Some(IRect::full(w, h)),
             ver: 1,
-            tool: Tool::Brush,
+            // Handy: erst verschieben/zoomen; gemalt wird erst nach Wahl des Pinsels
+            tool: if cfg!(target_os = "android") { Tool::Move } else { Tool::Brush },
             color: Color32::from_rgb(230, 57, 70),
             color2: Color32::WHITE,
             size: 8.0,
@@ -1085,6 +1086,14 @@ impl ImageEditor {
         }
         // zwei Finger: zoomen und verschieben (Handy, Touchpad); solange zwei Finger aufliegen, malt nichts
         if let Some(mt) = ui.input(|i| i.multi_touch()).filter(|m| canvas.contains(m.start_pos)) {
+            if !self.pinch {
+                // der erste Finger hat schon angefangen zu malen bzw. eine Form aufzuziehen: verwerfen
+                if self.last.take().is_some() {
+                    self.undo();
+                    self.redo.pop();
+                }
+                self.drag_from = None;
+            }
             self.pinch = true;
             if mt.zoom_delta != 1.0 {
                 self.zoom_at(canvas, mt.start_pos, mt.zoom_delta);
@@ -1199,9 +1208,12 @@ impl ImageEditor {
 
     fn tool_input(&mut self, resp: &egui::Response, canvas: Rect, shift: bool) {
         let at = resp.interact_pointer_pos().map(|p| self.to_img(canvas, p));
+        // Touch: nicht schon beim Aufsetzen malen – kommt gleich ein zweiter Finger, wird gezoomt
+        let touch = cfg!(target_os = "android");
         match self.tool {
             Tool::Brush | Tool::Eraser => {
-                if resp.drag_started() || (resp.is_pointer_button_down_on() && self.last.is_none()) {
+                if (resp.drag_started() && self.last.is_none()) || (resp.clicked() && touch) || (!touch && resp.is_pointer_button_down_on() && self.last.is_none()) {
+
                     if let Some(a) = at {
                         self.push_undo();
                         self.last = Some(a);

@@ -85,7 +85,12 @@ header.top .wrap { display: flex; align-items: center; gap: 10px; height: 64px; 
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 18px; color: var(--text); letter-spacing: -.01em; margin-right: 18px; }
 .brand:hover { text-decoration: none; }
 .brand img { width: 28px; height: 28px; }
-.ver { font: 600 12px/1 Consolas, "Cascadia Code", ui-monospace, monospace; color: var(--sub); padding: 5px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); margin: 0 14px 0 -8px; }
+.ver { font: 600 12px/1 Consolas, "Cascadia Code", ui-monospace, monospace; color: var(--sub); padding: 5px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); margin: 0 14px 0 -8px; white-space: nowrap; flex: none; }
+.brand { flex: none; }
+/* sanftes Einblenden beim Scrollen (nur mit JS und ohne „weniger Bewegung“) */
+.js-reveal .rv { opacity: 0; transform: translateY(18px); transition: opacity .6s cubic-bezier(.2,.7,.2,1), transform .6s cubic-bezier(.2,.7,.2,1); }
+.js-reveal .rv.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .js-reveal .rv { opacity: 1; transform: none; transition: none; } }
 .ver:hover { color: var(--text); text-decoration: none; box-shadow: inset 0 0 0 1px var(--line-2); }
 nav.links { display: flex; gap: 4px; }
 nav.links a { color: var(--sub); font-size: 14px; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
@@ -360,7 +365,17 @@ footer a:hover { color: var(--text); }
   .wrap { padding: 0 18px; }
   .tabs, .vtabs { margin-left: -18px; margin-right: -18px; padding-left: 18px; padding-right: 18px; }
   header.top .dl-top { display: none; }
-  .brand { margin-right: 0; }
+  /* Kopfzeile passt auf jedes Handy: Sprache nur als Symbol, kleinere Abstände, Version kompakt */
+  header.top .wrap { gap: 8px; height: 58px; }
+  nav.links { top: 58px; }
+  .brand { margin-right: 0; font-size: 17px; gap: 8px; }
+  .brand img { width: 26px; height: 26px; }
+  .ver { margin: 0; padding: 4px 6px; font-size: 11px; }
+  .right { gap: 6px; }
+  .pill-btn { height: 38px; }
+  #lang { width: 38px; padding: 0; justify-content: center; }
+  #lang span { display: none !important; }
+  .theme-btn, .menu-btn, a.pill-btn.gh { width: 38px; }
   .hero { padding: 40px 0 40px; }
   .hero .cta .btn { width: 100%; }
   .hero .cta .dl { width: 100%; }
@@ -448,7 +463,7 @@ footer a:hover { color: var(--text); }
 <header class="top">
   <div class="wrap">
     <a class="brand" href="#top"><img src="img/logo.png" alt="">Foldex</a>
-    <a class="ver" href="https://github.com/xJetouss/Foldex/releases/latest" title="Release notes">v0.9.14</a>
+    <a class="ver" href="https://github.com/xJetouss/Foldex/releases/latest" title="Release notes" data-ver="v{v}">v0.9.16</a>
     <nav class="links" id="nav">
       <a href="#search"><span lang="en">Search</span><span lang="de">Suche</span></a>
       <a href="#features"><span lang="en">Features</span><span lang="de">Funktionen</span></a>
@@ -838,7 +853,7 @@ footer a:hover { color: var(--text); }
             <a class="btn" href="https://github.com/xJetouss/Foldex/releases/latest/download/Foldex-Android.apk"><svg class="i"><use href="#i-download"/></svg>APK</a>
           </div>
         </div>
-        <p class="req">Version 0.9.14 · <a href="https://github.com/xJetouss/Foldex/releases"><span lang="en">All versions</span><span lang="de">Alle Versionen</span></a></p>
+        <p class="req"><span data-ver="Version {v}">Version 0.9.16</span> · <a href="https://github.com/xJetouss/Foldex/releases"><span lang="en">All versions</span><span lang="de">Alle Versionen</span></a></p>
       </div>
 
       <div class="contact">
@@ -854,7 +869,8 @@ footer a:hover { color: var(--text); }
 
 <footer>
   <div class="wrap">
-    <span>Foldex 0.9.14 · <a href="mailto:jetouss@tssnt.dev">jetouss@tssnt.dev</a> · <span lang="en">Screenshots show a sample folder.</span><span lang="de">Bildschirmfotos zeigen einen Beispielordner.</span></span>
+    <span><span data-ver="Foldex {v}">Foldex 0.9.16</span> ·
+ <a href="mailto:jetouss@tssnt.dev">jetouss@tssnt.dev</a> · <span lang="en">Screenshots show a sample folder.</span><span lang="de">Bildschirmfotos zeigen einen Beispielordner.</span></span>
     <nav>
       <a href="https://github.com/xJetouss/Foldex">GitHub</a>
       <a href="https://github.com/xJetouss/Foldex/releases"><span lang="en">Versions</span><span lang="de">Versionen</span></a>
@@ -1120,6 +1136,27 @@ footer a:hover { color: var(--text); }
   lb.addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
   lb.addEventListener('touchend', e => { if (tx === null) return; const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 50) show(cur + (dx < 0 ? 1 : -1)); tx = null; });
 
+
+  // Version: immer die neueste Veröffentlichung von GitHub (die eingetragene Nummer gilt nur bis dahin)
+  fetch('https://api.github.com/repos/xJetouss/Foldex/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+    .then(r => r.ok ? r.json() : null)
+    .then(j => {
+      const v = j && String(j.tag_name || '').replace(/^v/i, '');
+      if (!/^\d+(\.\d+)+$/.test(v)) return;
+      $$('[data-ver]').forEach(el => { el.textContent = el.dataset.ver.replace('{v}', v); });
+    })
+    .catch(() => {});
+
+  // ruhiges Einblenden der Abschnitte beim Scrollen
+  if (!reduced && 'IntersectionObserver' in window) {
+    const els = $$('section .head, .card, .platform, .faq details, .contact, figure.shot');
+    root.classList.add('js-reveal');
+    els.forEach(el => el.classList.add('rv'));
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    }), { rootMargin: '0px 0px -8% 0px' });
+    els.forEach(el => io.observe(el));
+  }
 
   applyTheme();
   applyLang();
