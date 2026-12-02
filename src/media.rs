@@ -63,6 +63,10 @@ pub struct Info {
     pub has_audio: bool,
     /// (Bezeichnung, Wert) für die Vorschau: Format, Dauer, Auflösung, Codecs, Bitrate …
     pub rows: Vec<(String, String)>,
+    /// Tags (Musik): Titel, Interpret, Album
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
 }
 
 fn hms(s: f64) -> String {
@@ -107,7 +111,7 @@ pub fn probe(p: &Path) -> Info {
     let is_video = convert::class_of(p) == convert::Class::Video || convert::ext_of(p) == "gif";
     if let Some(fp) = convert::ffprobe() {
         let out = convert::quiet(&fp)
-            .args(["-v", "error", "-show_entries", "format=duration,bit_rate,format_long_name:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,channel_layout:stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic", "-of", "json"])
+            .args(["-v", "error", "-show_entries", "format=duration,bit_rate,format_long_name:format_tags:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,channel_layout:stream_tags:stream_side_data=rotation:stream_disposition=attached_pic", "-of", "json"])
             .arg(p)
             .stdin(Stdio::null())
             .output();
@@ -119,6 +123,24 @@ pub fn probe(p: &Path) -> Info {
             }
             if info.duration > 0.0 {
                 info.rows.push(("Dauer".into(), hms(info.duration)));
+            }
+            // Tags: je nach Format klein oder groß geschrieben (title, TITLE …); in Ogg/FLAC auch in den Streams
+            let tag = |key: &str| {
+                std::iter::once(&f["tags"])
+                    .chain(v["streams"].as_array().into_iter().flatten().map(|s| &s["tags"]))
+                    .filter_map(|t| t.as_object())
+                    .find_map(|o| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).and_then(|(_, x)| x.as_str()))
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            };
+            info.title = tag("title");
+            info.artist = tag("artist").or_else(|| tag("album_artist"));
+            info.album = tag("album");
+            if let Some(a) = &info.artist {
+                info.rows.push(("Interpret".into(), a.clone()));
+            }
+            if let Some(a) = &info.album {
+                info.rows.push(("Album".into(), a.clone()));
             }
             for st in v["streams"].as_array().into_iter().flatten() {
                 let codec = st["codec_name"].as_str().unwrap_or("?").to_uppercase();
@@ -900,13 +922,19 @@ impl Player {
     pub fn video(&mut self, ui: &mut egui::Ui, r: Rect) {
         self.update();
         self.last_frame = ui.ctx().cumulative_pass_nr();
-        ui.painter().rect_filled(r, if self.fullscreen { 0.0 } else { 6.0 }, Color32::BLACK);
+        let rad = if self.fullscreen { 0.0 } else { crate::ui::rad(10.0) };
+        ui.painter().rect_filled(r, rad, Color32::BLACK);
         if let Some(t) = self.tex.as_ref().or(self.poster.as_ref()) {
             let a = self.aspect();
             let (w, h) = if r.width() / r.height() > a { (r.height() * a, r.height()) } else { (r.width(), r.width() / a) };
             let (u0, u1) = if self.flip.0 { (1.0, 0.0) } else { (0.0, 1.0) };
             let (v0, v1) = if self.flip.1 { (1.0, 0.0) } else { (0.0, 1.0) };
-            ui.painter().image(t.id(), Rect::from_center_size(r.center(), vec2(w, h)), Rect::from_min_max(pos2(u0, v0), pos2(u1, v1)), self.tint);
+            // abgerundet wie die Fläche dahinter (im Vollbild eckig)
+            egui::Image::from_texture((t.id(), vec2(w, h)))
+                .uv(Rect::from_min_max(pos2(u0, v0), pos2(u1, v1)))
+                .tint(self.tint)
+                .rounding(rad)
+                .paint_at(ui, Rect::from_center_size(r.center(), vec2(w, h)));
 
         }
         if self.tex.is_none() && self.err.is_none() && !self.paused {
@@ -1033,14 +1061,15 @@ impl Player {
         // Abspielen/Pause
         let b = Rect::from_center_size(pos2(x + 16.0 * k, mid), vec2(32.0 * k, 32.0 * k));
         let resp = ui.interact(b, ui.id().with("pl_play"), Sense::click());
-        if resp.hovered() {
-            p.circle_filled(b.center(), 16.0 * k, if dark { Color32::from_white_alpha(40) } else { th.hover });
-        }
-        let ic = Rect::from_center_size(b.center(), vec2(14.0 * k, 14.0 * k));
+        // Abspielknopf als gefüllter Kreis: Akzentfarbe, über dem Video weiß
+        let (disc, glyph) = if dark { (Color32::WHITE, Color32::BLACK) } else { (th.accent, th.on_accent()) };
+        let disc = if resp.is_pointer_button_down_on() { disc.gamma_multiply(0.8) } else if resp.hovered() { disc.gamma_multiply(0.9) } else { disc };
+        p.circle_filled(b.center(), 14.5 * k, disc);
+        let ic = Rect::from_center_size(b.center(), vec2(12.0 * k, 12.0 * k));
         if self.paused {
-            play_icon(&p, ic.translate(vec2(1.5, 0.0)), fg);
+            play_icon(&p, ic.translate(vec2(1.5, 0.0)), glyph);
         } else {
-            pause_icon(&p, ic, fg);
+            pause_icon(&p, ic, glyph);
         }
         if resp.on_hover_text(if self.paused { "Abspielen (Leertaste)" } else { "Pause (Leertaste)" }).clicked() {
             self.toggle();

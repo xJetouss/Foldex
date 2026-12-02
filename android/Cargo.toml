@@ -2,7 +2,7 @@
 # Bauen:  cd android && cargo apk build --release      (siehe tools/build-android.bat)
 [package]
 name = "foldex-android"
-version = "0.9.16"
+version = "0.9.17"
 edition = "2021"
 build = "../build.rs"
 publish = false
@@ -64,6 +64,7 @@ portable-pty = "0.9"
 vt100 = "0.15"
 regex = "1"
 ureq = "2"
+jpeg-decoder = { version = "0.3", default-features = false }
 image = { version = "0.25", default-features = false, features = [
     "png",
     "jpeg",

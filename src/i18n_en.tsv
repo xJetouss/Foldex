@@ -711,12 +711,10 @@ Theme	Theme
 Filter	Filter
 Git	Git
 Explorer Agent	Explorer agent
-Foldex-Teilen	Foldex share
 Android-Teilen	Android share
 System-Teilen	System share
 Sprache	Language
 Sprache der Oberfläche	Interface language
-In der Vorschau öffnen	Open in preview
 In anderer App öffnen	Open in another app
 Als Hintergrund festlegen	Set as background
 Als Hintergrundbild festlegen	Set as wallpaper
@@ -725,7 +723,6 @@ Im Dateimanager anzeigen	Show in file manager
 In Dateien-App anzeigen	Show in Files app
 Mit Windows teilen …	Share with Windows …
 Mit Android teilen …	Share with Android …
-Senden	Send
 In die Cloud	To the cloud
 Über deine installierten Apps und ihre Konten	Through your installed apps and their accounts
 Die App lädt mit deinem Konto hoch	The app uploads with your account
@@ -736,44 +733,12 @@ mit deinem Konto hochladen	upload with your account
 nur Link (kein direktes Teilen)	link only (no direct sharing)
 mit oder ohne Link	with or without a link
 Datei direkt – Chat wählen	File directly – choose a chat
-In der Vorschau öffnen	Open in preview
 Eingepasst	Fitted
-Text und Code	Text and code
-Kopieren	Copy
-Verschieben	Move
-Umbenennen	Rename
-Löschen	Delete
-Eigenschaften	Properties
 Alle Einstellungen	All settings
-Einstellungen	Settings
-Installieren	Install
-Entfernen	Remove
-Aktualisieren	Refresh
-Dateien	Files
-Vorschau	Preview
-Plugins	Plugins
 Updates	Updates
-Bildeditor-KI	Image editor AI
-Lokale Modelle	Local models
-In der Vorschau öffnen	Open in preview
 Diese Dateiarten zeigt Foldex selbst – alle anderen öffnet die passende App	Foldex shows these file types itself – the matching app opens all others
 Diese Dateiarten zeigt Foldex selbst – alle anderen öffnet das Standardprogramm	Foldex shows these file types itself – the default program opens all others
 Ordner öffnen	Open folder
-Neuer Ordner	New folder
-Textdatei	Text file
-Alle wählen	Select all
-Hier einfügen	Paste here
-Pfad kopieren	Copy path
-Als ZIP komprimieren	Compress as ZIP
-Hier entpacken	Extract here
-An Schnellzugriff anheften	Pin to Quick access
-Ordner-Icon ändern	Change folder icon
-Öffnen mit …	Open with …
-Nach Name sortieren	Sort by name
-Nach Datum sortieren	Sort by date
-Nach Größe sortieren	Sort by size
-Ansicht: Liste	View: list
-Ansicht: Kacheln	View: tiles
 Hell	Light
 Dunkel	Dark
 Kompakt	Compact
@@ -789,7 +754,6 @@ PC durchsuchen (alle Laufwerke)	Search PC (all drives)
 Gerät durchsuchen	Search device
 Dateiordner	File folder
 Datei	File
-Textdokument	Text document
 Markdown-Datei	Markdown file
 PDF-Dokument	PDF document
 Microsoft Word-Dokument	Microsoft Word document
@@ -821,7 +785,6 @@ Text	Text
 Archiv	Archive
 Dokument	Document
 Start	Home
-Schnellzugriff	Quick access
 Elemente	items
 App aus · Rechtsklick: anmelden	App off · right-click: sign in
 Rechtsklick: Speicher anzeigen	Right-click: show storage
@@ -837,7 +800,6 @@ SD-Karte / USB	SD card / USB
 Dieser Ordner ist leer.	This folder is empty.
 Keine Elemente entsprechen dem Filter.	No items match the filter.
 Keine Treffer in diesem Ordner.	No results in this folder.
-Ordner	Folder
 Ordner · Catppuccin	Folders · Catppuccin
 Symbole · Catppuccin	Icons · Catppuccin
 Ordner · VS Code	Folders · VS Code
@@ -857,11 +819,8 @@ Adresse	address
 eigenes Modell	own model
 Bildvorschau statt Symbol	Image previews instead of icons
 Bilder zeigen in der Dateiliste ihren Inhalt	Images show their content in the file list
-Werkzeuge	Tools
-Mehr	More
 Überall suchen	Search everywhere
 Eigenschaften dieses Ordners	Properties of this folder
-Einstellungen importieren	Import settings
 Öffnet den Ordner Download in der Dateien-App	Opens the Download folder in the Files app
 Das lässt sich nicht rückgängig machen.	This can't be undone.
 Gelöschte Dateien landen hier und lassen sich wiederherstellen.	Deleted files end up here and can be restored.
@@ -1005,3 +964,49 @@ Wiedergabe	Playback
 Dateien antippen, um sie auszuwählen	Tap files to select them
 Anhängen	Attach
 Dieser Ordner ist leer	This folder is empty
+Läuft im Bild-in-Bild-Fenster	Playing in the picture-in-picture window
+Klicken, um hier weiterzuspielen	Click to continue playing here
+Wiedergabe im Vollbild – Esc beendet	Playing full screen – Esc to exit
+Interpret	Artist
+Videoeditor: zuschneiden, ausschneiden, Ton, Tempo, Drehen, Auflösung, Format	Video editor: trim, cut, sound, speed, rotate, resolution, format
+Audioeditor: schneiden, ein-/ausblenden, Lautstärke, Normalisieren, Format	Audio editor: cut, fade in/out, volume, normalize, format
+Hinweis	Note
+Für alle Details und das Abspielen von Videos ffmpeg installieren	Install ffmpeg for all details and video playback
+Zum Abspielen von Videos wird ffmpeg benötigt.	ffmpeg is needed to play videos.
+Kopieren nach	Copy to
+Verschieben nach	Move to
+Als Vorlage für die KI	As a template for the AI
+An die KI-Nachricht anhängen	Attach to the AI message
+Liegt bereits in diesem Ordner	Already in this folder
+Ein Ordner kann nicht in sich selbst abgelegt werden	A folder cannot be put inside itself
+Ordner analysieren	Analyze folder
+Analyse	Analysis
+Neu scannen	Rescan
+Als CSV speichern	Save as CSV
+Inhalt	Contents
+Größte Dateien	Largest files
+Dateitypen	File types
+Alter	Age
+Leere Ordner	Empty folders
+Ringe	Rings
+Kacheln	Tiles
+Archive	Archives
+Programme	Programs
+Sonstige	Other
+Letzte 30 Tage	Last 30 days
+1 bis 6 Monate	1 to 6 months
+6 bis 12 Monate	6 to 12 months
+1 bis 3 Jahre	1 to 3 years
+Älter als 3 Jahre	Older than 3 years
+Hier gibt es nichts zu zeigen.	Nothing to show here.
+Alle in den Papierkorb	All to the Recycle Bin
+Duplikate suchen	Find duplicates
+Inhalte werden verglichen …	Comparing contents …
+Ordner mit den meisten Duplikaten	Folders with the most duplicates
+Kopien in den Papierkorb (erste behalten)	Copies to the Recycle Bin (keep the first)
+In den Papierkorb verschieben?	Move to the Recycle Bin?
+Eine Ebene nach oben	Up one level
+Downloads ansehen	View Downloads
+In Foldex öffnen	Open in Foldex
+Findet Dateien mit genau gleichem Inhalt (ab 64 KB): erst nach Größe, dann per SHA-256-Prüfsumme.	Finds files with exactly the same content (64 KB and up): first by size, then by SHA-256 checksum.
+Duplikate	Duplicates

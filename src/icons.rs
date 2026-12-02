@@ -78,7 +78,12 @@ pub struct Icons {
 
 /// Dateiendungen, die als Vorschaubild gezeigt werden
 fn thumb_ext(ext: &str) -> bool {
-    matches!(ext, "png" | "jpg" | "jpeg" | "jfif" | "gif" | "bmp" | "webp" | "ico" | "tif" | "tiff" | "tga" | "qoi")
+    matches!(ext, "png" | "jpg" | "jpeg" | "jfif" | "gif" | "bmp" | "webp" | "ico" | "tif" | "tiff" | "tga" | "qoi") || video_ext(ext)
+}
+
+/// Videos zeigen ihr erstes Bild als Vorschaubild
+fn video_ext(ext: &str) -> bool {
+    matches!(ext, "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "wmv" | "3gp" | "mts" | "m2ts")
 }
 
 /// Vorschaubild laden: unter Windows aus dem Miniaturansichten-Cache des Systems (wie der Explorer – meist
@@ -93,7 +98,7 @@ fn thumb_load(p: &std::path::Path) -> Option<egui::ColorImage> {
             .map(|e| e.path())
             .filter(|f| {
                 let n = f.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-                !n.starts_with('.') && n.rsplit('.').next().is_some_and(thumb_ext) && f.is_file()
+                !n.starts_with('.') && n.rsplit('.').next().is_some_and(|e| thumb_ext(e) && !video_ext(e)) && f.is_file()
             })
             .collect();
         imgs.sort();
@@ -103,11 +108,20 @@ fn thumb_load(p: &std::path::Path) -> Option<egui::ColorImage> {
     if let Some(i) = crate::preview::shell_image(p, 256) {
         return Some(i);
     }
+    let ext = crate::convert::ext_of(p);
+    if video_ext(&ext) {
+        // erstes Bild über ffmpeg (sofern installiert)
+        let f = crate::preview::video_frame(p)?;
+        let i = image::RgbaImage::from_raw(f.size[0] as u32, f.size[1] as u32, f.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect())?;
+        let t = image::DynamicImage::ImageRgba8(i).thumbnail(256, 256).to_rgba8();
+        return Some(egui::ColorImage::from_rgba_unmultiplied([t.width() as usize, t.height() as usize], t.as_raw()));
+    }
     // sehr große Dateien überspringen (würden lange dekodieren und viel Speicher brauchen)
     if std::fs::metadata(p).map(|m| m.len() >= 64 << 20).unwrap_or(true) {
         return None;
     }
-    let i = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    // JPEG verkleinert dekodieren (viel schneller), EXIF-Drehung inklusive
+    let i = crate::convert::load_image_max(p, 256).ok()?.0;
     let t = i.thumbnail(256, 256).to_rgba8();
     Some(egui::ColorImage::from_rgba_unmultiplied([t.width() as usize, t.height() as usize], t.as_raw()))
 }
@@ -368,6 +382,11 @@ impl Icons {
         }
         #[cfg(not(any(windows, target_os = "macos")))]
         let _ = ctx;
+    }
+
+    /// Schon geladenes Vorschaubild aus der Dateiliste (Platzhalter, solange die Vorschau das Bild lädt)
+    pub fn thumb_of(&self, p: &std::path::Path) -> Option<egui::TextureHandle> {
+        self.thumb.get(p).cloned().flatten()
     }
 
     /// Vorschaubild eines Bildes zeichnen (eingepasst, mit feinem Rahmen); false = (noch) keins da

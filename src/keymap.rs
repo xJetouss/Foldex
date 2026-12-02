@@ -158,6 +158,7 @@ pub const CMDS: &[Cmd] = &[
     c("tools.dups", "Werkzeuge", "Duplikate finden", "", Some(Ic::Copy)),
     c("tools.space", "Werkzeuge", "Speicherplatz analysieren", "", Some(Ic::Chart)),
     c("tools.large", "Werkzeuge", "Große Dateien anzeigen", "", Some(Ic::Chart)),
+    c("tools.analyze", "Werkzeuge", "Ordner analysieren", "", Some(Ic::Chart)),
     // Terminal
     c("term.new", "Terminal", "Terminal-Tab hier öffnen", "Alt+T", Some(Ic::Terminal)),
     // KI

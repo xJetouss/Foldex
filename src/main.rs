@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod extract;
+mod analyze;
 mod i18n;
 mod desktop;
 mod fsx;
@@ -515,6 +516,15 @@ fn theme_pref(ctx: &egui::Context, t: u8) {
 
 // ───────────────────────────── Datenmodell ─────────────────────────────
 
+/// Wo ein verweilender Ziehvorgang einen Ordner öffnet
+#[derive(Clone)]
+enum Spring {
+    /// Tab Nr. … (wird gewählt)
+    Tab(usize),
+    /// Dateiliste mit diesem Ordner (wird dort geöffnet)
+    Pane(PathBuf),
+}
+
 #[derive(Clone, PartialEq)]
 enum Dest {
     Dir(PathBuf),
@@ -579,6 +589,8 @@ enum Act {
     TabNew,
     /// Mittelklick: Ordner in neuem Tab bzw. Datei – ihr Ordner in neuem Tab, Datei ausgewählt und in der Vorschau
     TabOpen(PathBuf),
+    /// Ordner analysieren (eigener Tab); None = aktueller Ordner
+    Analyze(Option<PathBuf>),
     TabClose(usize),
     /// zuletzt geschlossenen Tab wieder öffnen
     TabReopen,
@@ -692,6 +704,8 @@ enum PaneView {
     Ai(aiui::ChatView),
     /// Schnellansicht (Leertaste): reine Vorschau einer Datei in einem eigenen Tab
     View(Box<ViewTab>),
+    /// Ordner analysieren: Speicherbelegung als Ringe/Kacheln, größte Dateien, Duplikate …
+    Analyze(Box<analyze::Analyzer>),
 }
 
 /// Vorschau-Tab: zeigt genau eine Datei (Bild, Video, Audio, Dokument, Text mit Syntaxfarben) zum Ansehen.
@@ -869,6 +883,7 @@ fn pane_title(p: &Pane) -> String {
         Some(PaneView::Git(g)) => g.title(),
         Some(PaneView::Ai(a)) => a.title(),
         Some(PaneView::View(v)) => v.path.file_name().map_or_else(|| "Vorschau".into(), |n| n.to_string_lossy().into_owned()),
+        Some(PaneView::Analyze(a)) => a.title(),
         None => p.title(),
     }
 }
@@ -880,6 +895,7 @@ fn pane_icon(p: &Pane) -> Option<Ic> {
         Some(PaneView::Git(_)) => Some(Ic::Git),
         Some(PaneView::Ai(_)) => Some(Ic::Spark),
         Some(PaneView::View(_)) => Some(Ic::Eye),
+        Some(PaneView::Analyze(_)) => Some(Ic::Chart),
         None => None,
     }
 }
@@ -899,6 +915,7 @@ const SPEC_GIT: &str = "fc-git:";
 /// Kachel mit mehreren Tabs: „fc-group:<sichtbar>|<Beschreibung>|<Beschreibung>…“
 const SPEC_GROUP: &str = "fc-group:";
 const SPEC_AI: &str = "fc-ai:";
+const SPEC_ANALYZE: &str = "fc-analyze:";
 
 fn pane_spec(p: &Pane) -> PathBuf {
     if !p.stack.is_empty() {
@@ -921,6 +938,7 @@ fn single_spec(p: &Pane) -> PathBuf {
         }
         // Schnellansicht ist flüchtig: in einem anderen Fenster erscheint der Ordner der Datei
         Some(PaneView::View(v)) => v.path.parent().map_or_else(|| p.cwd.clone(), Path::to_path_buf),
+        Some(PaneView::Analyze(a)) => PathBuf::from(format!("{SPEC_ANALYZE}{}", a.root.display())),
         None => p.cwd.clone(),
     }
 }
@@ -964,7 +982,7 @@ fn tab_from_state(t: &session::TabState, id: u64, ctx: &egui::Context, st: &Sett
 }
 
 fn is_spec(s: &str) -> bool {
-    s.starts_with(SPEC_TERM) || s.starts_with(SPEC_GIT) || s.starts_with(SPEC_GROUP) || s.starts_with(SPEC_AI)
+    s.starts_with(SPEC_TERM) || s.starts_with(SPEC_GIT) || s.starts_with(SPEC_GROUP) || s.starts_with(SPEC_AI) || s.starts_with(SPEC_ANALYZE)
 }
 
 fn shell_name(shells: &[(String, String)], prog: &str) -> String {
@@ -1012,6 +1030,12 @@ fn pane_from_spec(spec: &Path, ctx: &egui::Context, st: &Settings, shells: &[(St
             let c = chat.and_then(|id| aiui::ChatView::restore(id, dir.clone())).unwrap_or_else(|| aiui::ChatView::new(dir, backend, agent));
             p.extra = Some(PaneView::Ai(c));
         }
+        return p;
+    }
+    if let Some(root) = s.strip_prefix(SPEC_ANALYZE) {
+        let root = PathBuf::from(root);
+        let mut p = Pane::new(root.clone(), ctx, st);
+        p.extra = Some(PaneView::Analyze(Box::new(analyze::Analyzer::new(root, ctx))));
         return p;
     }
     if let Some(root) = s.strip_prefix(SPEC_GIT) {
@@ -1622,6 +1646,11 @@ struct App {
     zones: Vec<(Rect, Dest)>,
     zones_prev: Vec<(Rect, Dest)>,
     drop_target: Option<Dest>,
+    /// Ordner öffnen sich beim Ziehen nach kurzem Verweilen (wie unter macOS): Tabs und Dateilisten dieses
+    /// und des vorigen Bildes sowie der Zielbereich, über dem gerade verweilt wird (seit wann)
+    spring_zones: Vec<(Rect, Spring)>,
+    spring_prev: Vec<(Rect, Spring)>,
+    spring: Option<(Rect, Instant)>,
     // Sonstiges
     icons: Icons,
     jobs: Vec<Job>,
@@ -1873,6 +1902,9 @@ impl App {
             drag: None,
             zones: vec![],
             zones_prev: vec![],
+            spring_zones: vec![],
+            spring_prev: vec![],
+            spring: None,
             drop_target: None,
             icons,
             jobs: vec![],
@@ -3019,6 +3051,7 @@ impl App {
         match out {
             Some(preview::PreviewOut::Goto(p)) => return Some(p),
             Some(preview::PreviewOut::InstallFfmpeg) => acts.push(Act::InstallFfmpeg),
+            Some(preview::PreviewOut::Share(p)) => acts.push(Act::Share(vec![p])),
             Some(preview::PreviewOut::Pip) => {
                 if let Some(pl) = pv.take_player() {
                     self.end_pip();
@@ -3998,6 +4031,18 @@ impl App {
                     self.status = format!("„Öffnen mit“ fehlgeschlagen: {e}");
                 }
             }
+            Act::Analyze(p) => {
+                let root = p.unwrap_or_else(|| self.pane().cwd.clone());
+                if root.as_os_str().is_empty() || !root.is_dir() {
+                    self.status = "Bitte zuerst einen Ordner öffnen".into();
+                } else {
+                    let mut pane = Pane::new(root.clone(), &self.ctx, &self.st);
+                    pane.extra = Some(PaneView::Analyze(Box::new(analyze::Analyzer::new(root, &self.ctx))));
+                    self.tabs.push(Tab::new(self.next_tab, pane));
+                    self.next_tab += 1;
+                    self.cur = self.tabs.len() - 1;
+                }
+            }
             Act::Tools(tab) => {
                 let cwd = self.pane().cwd.clone();
                 let other = {
@@ -4792,6 +4837,9 @@ fn dropdown(ui: &mut egui::Ui, resp: &egui::Response, id: Id, content: impl FnOn
 }
 
 fn tools_items(ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+    if ui::menu_entry(ui, Some(Ic::Chart), "Ordner analysieren", "", true, false) {
+        acts.push(Act::Analyze(None));
+    }
     for (ic, label, t) in [
         (Ic::Compare, "Ordner vergleichen", ToolTab::Compare),
         (Ic::Copy, "Duplikate finden", ToolTab::Dups),
@@ -4831,6 +4879,7 @@ fn paint_chevron_right(p: &egui::Painter, c: egui::Pos2, col: Color32) {
 impl App {
     fn frame_begin(&mut self, ctx: &egui::Context) {
         self.zones_prev = std::mem::take(&mut self.zones);
+        self.spring_prev = std::mem::take(&mut self.spring_zones);
         let pos = ctx.input(|i| i.pointer.latest_pos());
         self.drop_target = pos.and_then(|p| {
             self.zones_prev
@@ -5150,6 +5199,7 @@ impl App {
             "tools.dups" => Act::Tools(ToolTab::Dups),
             "tools.space" => Act::Tools(ToolTab::Space),
             "tools.large" => Act::Tools(ToolTab::Large),
+            "tools.analyze" => Act::Analyze(None),
             "term.new" => Act::Terminal(None, cwd),
             "git.view" => Act::GitView(cwd),
             "git.refresh" | "git.pull" | "git.push" | "git.fetch" => {
@@ -5419,6 +5469,10 @@ impl App {
                 }
                 self.editor_ai = Some(c);
             }
+            // FOLDEX_SHOT_VIEW=analyze:<Ordner>: „Ordner analysieren“ (FOLDEX_SHOT_ANALYZE=tiles|types|dups …)
+            if let Some(d) = view.strip_prefix("analyze:") {
+                self.apply(Act::Analyze(Some(PathBuf::from(d))));
+            }
             // FOLDEX_SHOT_VIEW=rules: Fenster „Auswahl nach Regeln“
             if view == "rules" {
                 self.rules = Some(RulesWin { kind: tools::RuleKind::Ext, value: String::new(), mode: tools::SelMode::Replace, err: None });
@@ -5602,6 +5656,7 @@ impl App {
                     Some(PaneView::Git(_)) => "git",
                     Some(PaneView::Ai(_)) => "chat",
                     Some(PaneView::View(_)) => "preview",
+                    Some(PaneView::Analyze(_)) => "analysis",
                     None => "folder",
                 };
                 ai::TabInfo { title: t.title(), kind, folder: p.cwd.clone(), active: i == self.cur }
@@ -6821,6 +6876,7 @@ impl App {
                 self.paint_tab(ui, r, &title, selected, hover_t, target, false, npanes, kinds[i]);
                 if !tab_cwd.as_os_str().is_empty() {
                     self.zones.push((r, Dest::Dir(tab_cwd)));
+                    self.spring_zones.push((r, Spring::Tab(i)));
                 }
                 // Schließen-Knopf
                 // Handy: größer, immer sichtbar und mit großzügiger Trefferfläche (Finger)
@@ -9433,6 +9489,7 @@ impl App {
             if dir {
                 rows.push((Ic::Pin, "An Schnellzugriff anheften".into(), Some(Act::Pin(first.clone()))));
                 rows.push((Ic::Star, "Ordner-Icon ändern".into(), Some(Act::FolderIcon(first.clone()))));
+                rows.push((Ic::Chart, "Ordner analysieren".into(), Some(Act::Analyze(Some(first.clone())))));
             }
             let archives: Vec<PathBuf> = paths.iter().filter(|p| p.file_name().is_some_and(|n| extract::is_archive(&n.to_string_lossy()))).cloned().collect();
             if !archives.is_empty() {
@@ -10111,6 +10168,16 @@ impl App {
                 self.handle_ai_outs(outs, acts);
                 return;
             }
+            if let Some(PaneView::Analyze(a)) = &mut pn.extra {
+                let rect = ui.available_rect_before_wrap();
+                let th = self.th;
+                match ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| a.ui(ui, &th)).inner {
+                    Some(analyze::AnalyzeOut::Reveal(p)) => acts.push(Act::TabOpen(p)),
+                    Some(analyze::AnalyzeOut::OpenFile(p)) => acts.push(Act::OpenFile(p)),
+                    None => {}
+                }
+                return;
+            }
             if let Some(PaneView::View(v)) = &mut pn.extra {
                 let rect = ui.available_rect_before_wrap();
                 let th = self.th;
@@ -10137,7 +10204,7 @@ impl App {
                             None
                         }
                         PaneView::Git(g) => g.ui(ui, &th, &ais),
-                        PaneView::Ai(_) | PaneView::View(_) => None,
+                        PaneView::Ai(_) | PaneView::View(_) | PaneView::Analyze(_) => None,
                     })
                     .inner;
                 match out {
@@ -10955,6 +11022,7 @@ impl App {
             bg.context_menu(|ui| self.bg_menu(ui, pn, acts));
         }
         self.zones.push((area, Dest::Dir(pn.cwd.clone())));
+        self.spring_zones.push((area, Spring::Pane(pn.cwd.clone())));
         // Statusmeldungen im leeren Bereich
         let msg = if let Some(e) = &pn.err {
             Some(e.clone())
@@ -14652,55 +14720,104 @@ impl App {
                     d
                 }
             };
-            let (ic, text, col) = match &self.drop_target {
+            // Ordner öffnen sich nach kurzem Verweilen (wie unter macOS): Tab wählen bzw. in der Liste hineingehen
+            const SPRING: Duration = Duration::from_millis(850);
+            let mut spring_k = 0.0f32;
+            let zone = match &self.drop_target {
+                Some(Dest::Dir(d)) if !paths.iter().any(|s| d.starts_with(s)) => self.zones_prev.iter().rev().find(|(r, _)| r.contains(p)).map(|(r, _)| (*r, d.clone())),
+                _ => None,
+            };
+            let spot = zone.as_ref().and_then(|(_, d)| {
+                let s = self.spring_prev.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, s)| s.clone())?;
+                // die Liste, in der der Ordner schon offen ist (leere Fläche), und der aktive Tab springen nicht
+                match &s {
+                    Spring::Pane(cwd) if cwd == d => None,
+                    Spring::Tab(i) if *i == self.cur => None,
+                    _ => Some(s),
+                }
+            });
+            match (zone, spot) {
+                (Some((zr, d)), Some(spot)) => match self.spring {
+                    Some((r0, t0)) if r0 == zr => {
+                        spring_k = (t0.elapsed().as_secs_f32() / SPRING.as_secs_f32()).min(1.0);
+                        if t0.elapsed() >= SPRING {
+                            match spot {
+                                Spring::Tab(i) => acts.push(Act::TabSelect(i)),
+                                Spring::Pane(cwd) => {
+                                    let t = &mut self.tabs[self.cur];
+                                    if let Some(k) = t.panes.iter().position(|pn| pn.cwd == cwd) {
+                                        t.active = k;
+                                    }
+                                    acts.push(Act::Go(d));
+                                }
+                            }
+                            // erst wieder, wenn der Zeiger einen anderen Bereich erreicht
+                            self.spring = Some((zr, Instant::now() + Duration::from_secs(3600)));
+                        }
+                    }
+                    _ => self.spring = Some((zr, Instant::now())),
+                },
+                _ => self.spring = None,
+            }
+            // (Symbol, Verb, Zielname, Farbe) – wie im Windows-Explorer: „Verschieben nach Bilder“
+            let (ic, verb, target, col): (Ic, String, String, Color32) = match &self.drop_target {
                 Some(Dest::Dir(d)) => {
                     let n = d.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| d.display().to_string());
                     match verdict(d) {
-                        Err(why) => (Ic::Close, why.to_string(), th.danger),
-                        Ok(()) if copy_mode(d) => (Ic::Copy, format!("Nach „{n}“ kopieren"), th.accent),
-                        Ok(()) => (Ic::Cut, format!("Nach „{n}“ verschieben"), th.accent),
+                        Err(why) => (Ic::Close, crate::i18n::tr(why).to_string(), String::new(), th.danger),
+                        Ok(()) if copy_mode(d) => (Ic::Copy, crate::i18n::tr("Kopieren nach").to_string(), n, th.accent),
+                        Ok(()) => (Ic::Cut, crate::i18n::tr("Verschieben nach").to_string(), n, th.accent),
                     }
                 }
-                Some(Dest::Pin) => (Ic::Pin, "An Schnellzugriff anheften".to_string(), th.accent),
-                Some(Dest::Ai) => (Ic::Spark, if self.editor_ai.as_ref().is_some_and(|a| a.image) { "Als Vorlage für die KI".to_string() } else { "An die KI-Nachricht anhängen".to_string() }, th.accent),
-                Some(Dest::Trash) => (Ic::Trash, "In den Papierkorb".to_string(), th.danger),
-                None => (Ic::Open, "Auf einen Ordner, Tab oder die Seitenleiste ziehen".to_string(), th.sub),
+                Some(Dest::Pin) => (Ic::Pin, crate::i18n::tr("An Schnellzugriff anheften").to_string(), String::new(), th.accent),
+                Some(Dest::Ai) => (Ic::Spark, crate::i18n::tr(if self.editor_ai.as_ref().is_some_and(|a| a.image) { "Als Vorlage für die KI" } else { "An die KI-Nachricht anhängen" }).to_string(), String::new(), th.accent),
+                Some(Dest::Trash) => (Ic::Trash, crate::i18n::tr("In den Papierkorb").to_string(), String::new(), th.danger),
+                None => (Ic::Open, String::new(), String::new(), th.sub),
             };
             let name = first.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let ext = ext_buf(&name);
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("dragghost")));
-            let w = 280.0;
-            let r = Rect::from_min_size(p + vec2(18.0, 14.0), vec2(w, 62.0));
-            // bei mehreren Elementen: gestapelte Karten
+            let shadow = |r: Rect, rad: f32, a: u8| egui::epaint::Shadow { offset: vec2(0.0, 4.0), blur: 16.0, spread: 0.0, color: Color32::from_black_alpha(a) }.as_shape(r, rad);
+            // Bild am Zeiger: großes Symbol bzw. Miniatur auf einer Kachel, mehrere Elemente als Stapel
+            let rad = crate::ui::rad(10.0);
+            let g = Rect::from_min_size(p + vec2(16.0, 14.0), vec2(74.0, 74.0));
             for k in (1..paths.len().min(3)).rev() {
-                let o = vec2(4.0, 4.0) * k as f32;
-                painter.rect(r.translate(o), crate::ui::rad(8.0), th.panel, Stroke::new(1.0, th.line));
+                let o = vec2(5.0, -5.0) * k as f32;
+                painter.add(shadow(g.translate(o), rad, 30));
+                painter.rect(g.translate(o), rad, th.panel, Stroke::new(1.0, th.line));
             }
-            painter.rect_filled(r.translate(vec2(0.0, 3.0)).expand(1.0), 9.0, Color32::from_black_alpha(45));
-            painter.rect(r, crate::ui::rad(8.0), th.bg, Stroke::new(1.0, th.line));
-            // Symbol links, Name rechts daneben
-            let ir = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 8.0), vec2(26.0, 26.0));
-            self.icons.paint(&painter, ir, if first_dir { IconKind::Dir } else { IconKind::File }, &name, ext.as_str(), false, || first.clone());
-            let label = if paths.len() > 1 { format!("{name}  und {} weitere", paths.len() - 1) } else { name.clone() };
-            text_trunc(&painter, pos2(ir.right() + 10.0, ir.center().y), &label, FontId::proportional(14.0), th.text, r.right() - 12.0 - (ir.right() + 10.0));
+            painter.add(shadow(g, rad, if th.dark { 110 } else { 50 }));
+            painter.rect(g, rad, th.panel, Stroke::new(1.0, th.line));
+            self.icons.paint(&painter, Rect::from_center_size(g.center(), vec2(50.0, 50.0)), if first_dir { IconKind::Dir } else { IconKind::File }, &name, ext.as_str(), false, || first.clone());
             if paths.len() > 1 {
-                let b = Rect::from_center_size(ir.right_top() + vec2(-2.0, 2.0), vec2(20.0, 16.0));
-                painter.rect_filled(b, crate::ui::rad(8.0), th.accent);
-                painter.text(b.center(), Align2::CENTER_CENTER, paths.len().min(999).to_string(), FontId::proportional(10.5), Color32::WHITE);
+                let t = paths.len().min(9999).to_string();
+                let bw = (12.0 + 6.5 * t.len() as f32).max(22.0);
+                let b = Rect::from_center_size(g.right_top() + vec2(-2.0, 2.0), vec2(bw, 22.0));
+                painter.rect(b, 11.0, th.accent, Stroke::new(2.0, th.panel));
+                painter.text(b.center(), Align2::CENTER_CENTER, t, FontId::proportional(11.5), th.on_accent());
             }
-            // Aktion
-            let line = Rect::from_min_max(pos2(r.left() + 6.0, r.bottom() - 24.0), pos2(r.right() - 6.0, r.bottom() - 4.0));
-            painter.rect_filled(line, crate::ui::rad(5.0), col.gamma_multiply(0.12));
-            ui::draw(&painter, Rect::from_center_size(pos2(line.left() + 13.0, line.center().y), vec2(13.0, 13.0)), ic, col);
-            text_trunc(&painter, pos2(line.left() + 26.0, line.center().y), &text, FontId::proportional(12.5), col, line.width() - 32.0);
-            if matches!(self.drop_target, Some(Dest::Dir(_))) {
-                painter.text(
-                    pos2(r.left() + 2.0, r.bottom() + 12.0),
-                    Align2::LEFT_CENTER,
-                    "Strg: kopieren  ·  Umschalt: verschieben  ·  Esc: abbrechen",
-                    FontId::proportional(11.0),
-                    th.sub,
-                );
+            // darunter die Aktion als kleines Schild – nur über einem Ziel
+            if !verb.is_empty() {
+                let f = FontId::proportional(12.5);
+                let gv = painter.layout_no_wrap(verb.clone(), f.clone(), if target.is_empty() { col } else { th.text });
+                let gt = painter.layout_no_wrap(target.clone(), f.clone(), th.accent);
+                let tw = gt.size().x.min(220.0);
+                let w = 33.0 + gv.size().x + if target.is_empty() { 0.0 } else { 5.0 + tw } + 12.0;
+                let pill = Rect::from_min_size(pos2(g.left(), g.bottom() + 8.0), vec2(w, 28.0));
+                let pr = crate::ui::rad(7.0);
+                painter.add(shadow(pill, pr, if th.dark { 100 } else { 40 }));
+                painter.rect(pill, pr, th.panel, Stroke::new(1.0, if col == th.danger { th.danger.gamma_multiply(0.6) } else { th.line }));
+                ui::draw(&painter, Rect::from_center_size(pos2(pill.left() + 19.0, pill.center().y), vec2(14.0, 14.0)), ic, col);
+                let x = pill.left() + 33.0;
+                painter.galley(pos2(x, pill.center().y - gv.size().y / 2.0), gv.clone(), th.text);
+                if !target.is_empty() {
+                    text_trunc(&painter, pos2(x + gv.size().x + 5.0, pill.center().y), &target, f, th.accent, tw);
+                }
+                // Ordner öffnet sich gleich: feiner Fortschritt unten im Schild
+                if spring_k > 0.05 {
+                    let bar = Rect::from_min_size(pos2(pill.left() + 8.0, pill.bottom() - 3.0), vec2((pill.width() - 16.0) * spring_k, 2.0));
+                    painter.rect_filled(bar, 1.0, th.accent);
+                }
             }
             ctx.set_cursor_icon(if col == th.danger && !matches!(self.drop_target, Some(Dest::Trash)) {
                 egui::CursorIcon::NotAllowed

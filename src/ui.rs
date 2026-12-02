@@ -59,6 +59,8 @@ pub enum Ic {
     Split,
     Spark,
     More,
+    /// Stift (Bearbeiten)
+    Pencil,
 }
 
 
@@ -387,6 +389,11 @@ pub fn draw(p: &Painter, r: Rect, ic: Ic, col: Color32) {
         Ic::Split => {
             rr(0.1, 0.2, 0.9, 0.8, 0.07);
             seg((0.5, 0.2), (0.5, 0.8));
+        }
+        Ic::Pencil => {
+            // schräger Stift: Schaft, Spitze unten links, Kappe oben rechts
+            closed(&[(0.68, 0.14), (0.86, 0.32), (0.36, 0.82), (0.14, 0.86), (0.18, 0.64)]);
+            seg((0.58, 0.24), (0.76, 0.42));
         }
         Ic::More => {
             // drei Punkte nebeneinander („Mehr“)

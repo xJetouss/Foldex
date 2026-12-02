@@ -1591,6 +1591,8 @@ impl ChatView {
                 .rounding(Rounding::same(crate::ui::rad(12.0)))
                 .inner_margin(Margin { left: 12.0, right: 8.0, top: 8.0, bottom: 8.0 })
                 .show(ui, |ui| {
+                    // Rahmen immer über die ganze Breite (auf dem Telefon sonst nur so breit wie der Inhalt)
+                    ui.set_min_width((frame_rect.width() - 22.0).max(0.0));
                     attach_chips(ui, th, &mut self.attach, &self.thumbs);
                     ui.horizontal(|ui| {
                         attach_button(ui, th, &mut self.attach, true);
@@ -1605,22 +1607,24 @@ impl ChatView {
                                 self.input.pop();
                             }
                         }
-                        self.mic.button(ui, th, &mut self.input, can);
-                        let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
-                        if let Some((p, _)) = &self.img_job {
-                            ui.painter().circle_filled(r.center(), 18.0, if resp.hovered() { th.danger } else { th.danger.gamma_multiply(0.85) });
-                            ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(11.0, 11.0)), 2.0, Color32::WHITE);
-                            if resp.on_hover_text(crate::i18n::tr("Abbrechen")).clicked() {
-                                p.cancel();
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+                            if let Some((p, _)) = &self.img_job {
+                                ui.painter().circle_filled(r.center(), 18.0, if resp.hovered() { th.danger } else { th.danger.gamma_multiply(0.85) });
+                                ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(11.0, 11.0)), 2.0, Color32::WHITE);
+                                if resp.on_hover_text(crate::i18n::tr("Abbrechen")).clicked() {
+                                    p.cancel();
+                                }
+                            } else {
+                                let on = can && !self.input.trim().is_empty();
+                                ui.painter().circle_filled(r.center(), 18.0, if on { th.accent } else { th.line });
+                                ui::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Ic::Up, if on { th.on_accent() } else { Color32::WHITE });
+                                if (resp.on_hover_text(if self.attach.is_empty() { "Erzeugen" } else { "Vorlage bearbeiten" }).clicked() || enter) && on {
+                                    self.image_send(env, ctx);
+                                }
                             }
-                        } else {
-                            let on = can && !self.input.trim().is_empty();
-                            ui.painter().circle_filled(r.center(), 18.0, if on { th.accent } else { th.line });
-                            ui::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Ic::Up, if on { th.on_accent() } else { Color32::WHITE });
-                            if (resp.on_hover_text(if self.attach.is_empty() { "Erzeugen" } else { "Vorlage bearbeiten" }).clicked() || enter) && on {
-                                self.image_send(env, ctx);
-                            }
-                        }
+                            self.mic.button(ui, th, &mut self.input, can);
+                        });
                     });
                 });
             ui.add(egui::Label::new(egui::RichText::new(format!("Bild: entsteht lokal auf diesem PC und wird in {} gespeichert.", env.cwd.display())).size(11.5).color(th.sub)).truncate());
@@ -1980,6 +1984,8 @@ impl ChatView {
                 .rounding(Rounding::same(crate::ui::rad(12.0)))
                 .inner_margin(Margin { left: 12.0, right: 8.0, top: 8.0, bottom: 8.0 })
                 .show(ui, |ui| {
+                    // Rahmen immer über die ganze Breite (auf dem Telefon sonst nur so breit wie der Inhalt)
+                    ui.set_min_width((frame_rect.width() - 22.0).max(0.0));
                     attach_chips(ui, th, &mut self.attach, &self.thumbs);
                     ui.horizontal(|ui| {
                         attach_button(ui, th, &mut self.attach, false);
@@ -2016,22 +2022,25 @@ impl ChatView {
                             }
                             te.request_focus();
                         }
-                        self.mic.button(ui, th, &mut self.input, can);
-                        let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
-                        if self.running() {
-                            ui.painter().circle_filled(r.center(), 18.0, if resp.hovered() { th.danger } else { th.danger.gamma_multiply(0.85) });
-                            ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(11.0, 11.0)), 2.0, Color32::WHITE);
-                            if resp.on_hover_text(crate::i18n::tr("Anhalten")).clicked() {
-                                self.cancel();
+                        // Senden/Anhalten (und Mikrofon) immer rechts am Rand
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+                            if self.running() {
+                                ui.painter().circle_filled(r.center(), 18.0, if resp.hovered() { th.danger } else { th.danger.gamma_multiply(0.85) });
+                                ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(11.0, 11.0)), 2.0, Color32::WHITE);
+                                if resp.on_hover_text(crate::i18n::tr("Anhalten")).clicked() {
+                                    self.cancel();
+                                }
+                            } else {
+                                let on = can && !self.input.trim().is_empty();
+                                ui.painter().circle_filled(r.center(), 18.0, if on { th.accent } else { th.line });
+                                ui::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Ic::Up, if on { th.on_accent() } else { Color32::WHITE });
+                                if (resp.on_hover_text(crate::i18n::tr("Senden")).clicked() || enter) && on {
+                                    self.send(&backend, env, &ctx);
+                                }
                             }
-                        } else {
-                            let on = can && !self.input.trim().is_empty();
-                            ui.painter().circle_filled(r.center(), 18.0, if on { th.accent } else { th.line });
-                            ui::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Ic::Up, if on { th.on_accent() } else { Color32::WHITE });
-                            if (resp.on_hover_text(crate::i18n::tr("Senden")).clicked() || enter) && on {
-                                self.send(&backend, env, &ctx);
-                            }
-                        }
+                            self.mic.button(ui, th, &mut self.input, can);
+                        });
                     });
                 });
         });

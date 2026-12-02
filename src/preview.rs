@@ -34,7 +34,18 @@ enum Data {
 
 pub struct Preview {
     target: Option<PathBuf>,
-    rx: Option<Receiver<(PathBuf, Data)>>,
+    rx: Option<Receiver<(PathBuf, Data, bool)>>,
+    /// angezeigtes Bild hat durchsichtige Stellen
+    alpha: bool,
+    /// Texterkennung erst starten, wenn das Bild eine Weile gezeigt wird (nicht beim schnellen Durchblättern)
+    ocr_due: Option<std::time::Instant>,
+    /// Bereich, in dem Bild, Video oder Cover gezeigt wird (dort sitzen die Vor/Zurück-Knöpfe)
+    stage: Option<Rect>,
+    /// großes Preview: Spalte mit allen Details rechts
+    show_details: bool,
+    /// angezeigter Maßstab bezogen aufs Original (Zoomanzeige) und Originalbreite
+    fit_k: f32,
+    orig_w: f32,
     /// Cloud: Eckdaten (Größe, Datum) kommen aus dem Hintergrund
     info_rx: Option<Receiver<Vec<(String, String)>>>,
     data: Option<Data>,
@@ -78,7 +89,7 @@ pub struct Preview {
 
 impl Default for Preview {
     fn default() -> Self {
-        Preview { target: None, rx: None, info_rx: None, data: None, tex: None, info: Vec::new(), md_source: false, player: None, volume: 0.8, hot: false, hl: None, wave: None, pip_out: false, pdf: None, code: crate::codeedit::CodeEdit::new(""), edit: None, big: false, ocr: None, img_edit: None, aud_edit: None, vid_edit: None, img_zoom: None, want_editor: false, img_pan: Vec2::ZERO, note: Arc::default() }
+        Preview { target: None, rx: None, alpha: false, ocr_due: None, stage: None, show_details: false, fit_k: 1.0, orig_w: 1.0, info_rx: None, data: None, tex: None, info: Vec::new(), md_source: false, player: None, volume: 0.8, hot: false, hl: None, wave: None, pip_out: false, pdf: None, code: crate::codeedit::CodeEdit::new(""), edit: None, big: false, ocr: None, img_edit: None, aud_edit: None, vid_edit: None, img_zoom: None, want_editor: false, img_pan: Vec2::ZERO, note: Arc::default() }
     }
 }
 
@@ -92,12 +103,13 @@ struct Ocr {
 }
 
 impl Ocr {
-    fn start(img: &egui::ColorImage, ctx: &egui::Context) -> Ocr {
+    fn start(img: egui::ColorImage, ctx: &egui::Context) -> Ocr {
         let (tx, rx) = mpsc::channel();
-        let px: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-        let (w, h) = (img.size[0] as u32, img.size[1] as u32);
         let c = ctx.clone();
         std::thread::spawn(move || {
+            // Umwandlung im Hintergrund (bei großen Bildern sonst ein spürbarer Ruckler)
+            let px: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+            let (w, h) = (img.size[0] as u32, img.size[1] as u32);
             let r = image::RgbaImage::from_raw(w, h, px).ok_or_else(|| "Bild ungültig".to_string()).and_then(|i| crate::ocr::recognize(&image::DynamicImage::ImageRgba8(i)));
             let _ = tx.send(r);
             c.request_repaint();
@@ -172,6 +184,8 @@ pub enum PreviewOut {
     PipBack,
     /// Zur vorigen/nächsten Datei derselben Art (Bild, Audio, Video) im selben Ordner wechseln
     Goto(PathBuf),
+    /// Datei teilen (Foldex-Teilen bzw. Teilen-Menü von Android)
+    Share(PathBuf),
 }
 
 /// Nachbardatei derselben Art (Bild/Audio/Video) im Ordner von `p`, `dir` = -1 oder +1, am Ende geht es von vorn los.
@@ -230,24 +244,137 @@ fn run(cmd: &str, args: &[&std::ffi::OsStr]) -> Option<Vec<u8>> {
     o.status.success().then_some(o.stdout)
 }
 
-/// Audio/Video: Kenndaten (ffprobe bzw. eingebauter Dekoder), Standbild über ffmpeg, sonst Vorschau/Cover von Windows.
+/// Audio/Video: Kenndaten (ffprobe bzw. eingebauter Dekoder) und gleichzeitig Standbild bzw. Cover über ffmpeg,
+/// sonst Vorschau/Cover von Windows.
 fn media(p: &Path) -> Data {
-    let info = media::probe(p);
-    let frame = match convert::ffmpeg() {
-        Some(ff) if info.has_video => {
-            let at = if info.duration > 3.0 { "1" } else { "0" };
-            let head = ["-v", "error", "-ss", at, "-i"];
-            let a: Vec<&std::ffi::OsStr> = head
-                .iter()
-                .map(std::ffi::OsStr::new)
-                .chain(std::iter::once(p.as_os_str()))
-                .chain(["-frames:v", "1", "-vf", "scale=640:-2", "-f", "image2pipe", "-vcodec", "png", "-"].iter().map(std::ffi::OsStr::new))
-                .collect();
-            run(&ff.to_string_lossy(), &a).and_then(|b| image::load_from_memory(&b).ok()).map(|i| color_image(&i)).or_else(|| thumbnail(p))
+    let video = convert::class_of(p) == Class::Video;
+    let (info, frame) = std::thread::scope(|s| {
+        let fr = s.spawn(|| convert::ffmpeg().and_then(|ff| grab_frame(&ff, p, video)));
+        let info = media::probe(p);
+        (info, fr.join().ok().flatten())
+    });
+    Data::Media(info, frame.or_else(|| thumbnail(p)))
+}
+
+/// Erstes (sichtbares) Bild eines Videos, z. B. als Vorschaubild in der Dateiliste.
+pub fn video_frame(p: &Path) -> Option<egui::ColorImage> {
+    convert::ffmpeg().and_then(|ff| grab_frame(&ff, p, true))
+}
+
+/// Ein Bild aus der Datei: bei Videos nach einer Sekunde (zu kurz oder ohne Schlüsselbild: das erste), bei
+/// Audio das eingebettete Cover. BMP statt PNG: schneller kodiert und gelesen.
+fn grab_frame(ff: &Path, p: &Path, video: bool) -> Option<egui::ColorImage> {
+    let grab = |at: Option<&str>| {
+        let mut a: Vec<&std::ffi::OsStr> = ["-v", "error"].iter().map(std::ffi::OsStr::new).collect();
+        if let Some(at) = at {
+            a.push(std::ffi::OsStr::new("-ss"));
+            a.push(std::ffi::OsStr::new(at));
         }
-        _ => thumbnail(p),
+        a.push(std::ffi::OsStr::new("-i"));
+        a.push(p.as_os_str());
+        a.extend(["-an", "-sn", "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", "-f", "image2pipe", "-vcodec", "bmp", "-"].iter().map(std::ffi::OsStr::new));
+        run(&ff.to_string_lossy(), &a).filter(|b| !b.is_empty()).and_then(|b| image::load_from_memory(&b).ok()).map(|i| color_image(&i))
     };
-    Data::Media(info, frame)
+    if !video {
+        return grab(None);
+    }
+    // das erste Bild; ist es (fast) schwarz (Einblendung), eines nach einer Sekunde
+    let first = grab(None);
+    let dark = |i: &egui::ColorImage| {
+        let n = i.pixels.len().max(1);
+        let step = (n / 4096).max(1);
+        let sum: u64 = i.pixels.iter().step_by(step).map(|c| c.r() as u64 + c.g() as u64 + c.b() as u64).sum();
+        sum / ((n / step) as u64 * 3).max(1) < 14
+    };
+    match first {
+        Some(f) if !dark(&f) => Some(f),
+        f => grab(Some("1")).filter(|i| !dark(i)).or(f),
+    }
+}
+
+// ───────────── Zwischenspeicher: zuletzt gezeigte und vorab geladene Bilder und Medien ─────────────
+
+struct Cached {
+    path: PathBuf,
+    stamp: (u64, Option<std::time::SystemTime>),
+    bytes: usize,
+    data: Data,
+}
+
+const CACHE_BYTES: usize = if cfg!(target_os = "android") { 64 << 20 } else { 192 << 20 };
+
+fn cache() -> &'static std::sync::Mutex<std::collections::VecDeque<Cached>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<Cached>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn stamp(p: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let m = std::fs::metadata(p).ok()?;
+    m.is_file().then(|| (m.len(), m.modified().ok()))
+}
+
+impl Data {
+    /// Kopie für den Zwischenspeicher (nur Bilder und Medien) und ihr ungefährer Speicherbedarf
+    fn for_cache(&self) -> Option<(Data, usize)> {
+        let px = |i: &egui::ColorImage| i.pixels.len() * 4;
+        match self {
+            Data::Image(i, x) => Some((Data::Image(i.clone(), x.clone()), px(i) + 512)),
+            Data::Media(info, f) => Some((Data::Media(info.clone(), f.clone()), f.as_ref().map_or(0, px) + 1024)),
+            _ => None,
+        }
+    }
+}
+
+fn cache_get(p: &Path) -> Option<Data> {
+    let st = stamp(p)?;
+    let mut c = cache().lock().ok()?;
+    let i = c.iter().position(|e| e.path == p && e.stamp == st)?;
+    let e = c.remove(i)?;
+    let d = e.data.for_cache().map(|x| x.0);
+    c.push_back(e);
+    d
+}
+
+fn cache_has(p: &Path) -> bool {
+    let st = stamp(p);
+    cache().lock().is_ok_and(|c| c.iter().any(|e| e.path == p && Some(e.stamp) == st))
+}
+
+fn cache_put(p: &Path, d: &Data) {
+    let (Some(st), Some((data, bytes))) = (stamp(p), d.for_cache()) else { return };
+    if bytes > CACHE_BYTES / 3 {
+        return;
+    }
+    if let Ok(mut c) = cache().lock() {
+        c.retain(|e| e.path != p);
+        c.push_back(Cached { path: p.to_path_buf(), stamp: st, bytes, data });
+        while c.iter().map(|e| e.bytes).sum::<usize>() > CACHE_BYTES {
+            c.pop_front();
+        }
+    }
+}
+
+/// Zähler der angezeigten Dateien: Vorladen bricht ab, sobald eine andere Datei gewählt wurde
+static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Nach dem Laden die Nachbardateien derselben Art vorab laden (Bilder: nächste und vorige, Medien: nächste),
+/// damit Vor/Zurück sofort da ist.
+fn prefetch(p: &Path, gen: u64) {
+    let dirs: &[i32] = match convert::class_of(p) {
+        Class::Image => &[1, -1],
+        Class::Audio | Class::Video => &[1],
+        _ => return,
+    };
+    for &d in dirs {
+        if SHOWN.load(std::sync::atomic::Ordering::Relaxed) != gen {
+            return;
+        }
+        if let Some(q) = sibling(p, d) {
+            if !cache_has(&q) {
+                let _ = load(&q);
+            }
+        }
+    }
 }
 
 /// Miniaturansicht von Windows (PDF, Office, Videos, Schriften …).
@@ -322,7 +449,22 @@ pub fn shell_image(_p: &Path, _px: i32) -> Option<egui::ColorImage> {
     None
 }
 
+/// Inhalt laden – Bilder und Medien zuerst aus dem Zwischenspeicher.
 fn load(p: &Path) -> Data {
+    let cacheable = matches!(convert::class_of(p), Class::Image | Class::Audio | Class::Video);
+    if cacheable {
+        if let Some(d) = cache_get(p) {
+            return d;
+        }
+    }
+    let d = load_raw(p);
+    if cacheable {
+        cache_put(p, &d);
+    }
+    d
+}
+
+fn load_raw(p: &Path) -> Data {
     let md = match std::fs::metadata(p) {
         Ok(m) => m,
         Err(e) => return Data::Error(e.to_string()),
@@ -373,9 +515,10 @@ fn load(p: &Path) -> Data {
         _ => {}
     }
     match convert::class(&ext) {
-        Class::Image => match convert::load_image(p, 1200) {
-            Ok(img) => {
-                let info = vec![("Abmessungen".to_string(), format!("{} × {} px", img.width(), img.height()))];
+        // nur so groß wie die Vorschau braucht (JPEG wird schon beim Dekodieren verkleinert)
+        Class::Image => match convert::load_image_max(p, if cfg!(target_os = "android") { 1440 } else { 1800 }) {
+            Ok((img, (w, h))) => {
+                let info = vec![("Abmessungen".to_string(), format!("{w} × {h} px"))];
                 Data::Image(color_image(&img), info)
             }
             Err(e) => thumbnail(p).map(|i| Data::Image(i, vec![])).unwrap_or(Data::Error(e)),
@@ -453,6 +596,10 @@ impl Preview {
         self.aud_edit = None;
         self.vid_edit = None;
         self.info.clear();
+        self.alpha = false;
+        self.ocr_due = None;
+        self.stage = None;
+        let gen = SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         if let Some(p) = &self.target {
             let (tx, rx) = mpsc::channel();
             let (p2, c2) = (p.clone(), ctx.clone());
@@ -465,8 +612,14 @@ impl Preview {
                     c2.request_repaint();
                 }
                 let d = load(&p2);
-                let _ = tx.send((p2, d));
+                // durchsichtig? Dann Schachbrett dahinter, sonst abgerundete Ecken
+                let alpha = matches!(&d, Data::Image(i, _) if i.pixels.iter().any(|c| c.a() < 250));
+                let _ = tx.send((p2.clone(), d, alpha));
                 c2.request_repaint();
+                // Cloud-Dateien nicht vorab laden (das hieße herunterladen)
+                if !cloud {
+                    prefetch(&p2, gen);
+                }
             });
             self.rx = Some(rx);
             if cloud {
@@ -744,8 +897,9 @@ impl Preview {
             self.info_rx = None;
         }
         if let Some(rx) = &self.rx {
-            if let Ok((p, d)) = rx.try_recv() {
+            if let Ok((p, d, alpha)) = rx.try_recv() {
                 if Some(&p) == self.target.as_ref() {
+                    self.alpha = alpha;
                     match &d {
                         Data::Image(img, extra) => {
                             // kleine Bilder (Symbole, Pixelgrafik) scharf vergrößern; große mit Mipmaps glatt verkleinern
@@ -756,9 +910,12 @@ impl Preview {
                                 ..egui::TextureOptions::LINEAR
                             };
                             self.tex = Some(ctx.load_texture("preview", img.clone(), opts));
-                            // Text im Bild erkennen (winzige Symbole lohnen nicht)
-                            if img.size[0].max(img.size[1]) >= 48 {
-                                self.ocr = Some(Ocr::start(img, &ctx));
+                            // Originalbreite aus „Abmessungen“ (das geladene Bild kann verkleinert sein)
+                            self.orig_w = extra.iter().find(|(k, _)| k == "Abmessungen").and_then(|(_, v)| v.split(' ').next()?.parse::<f32>().ok()).unwrap_or(img.size[0] as f32);
+                            // Text im Bild erkennen (winzige Symbole lohnen nicht; nur Windows hat eine Texterkennung).
+                            // Erst nach kurzer Zeit: beim schnellen Durchblättern bremst sie sonst das Laden.
+                            if cfg!(windows) && img.size[0].max(img.size[1]) >= 48 {
+                                self.ocr_due = Some(std::time::Instant::now() + std::time::Duration::from_millis(450));
                             }
                             for x in extra {
                                 if !self.info.contains(x) {
@@ -868,6 +1025,7 @@ impl Preview {
         }
         ui.painter().rect_filled(rect, 0.0, th.panel);
         self.hot = false;
+        self.stage = None;
         // nichts zeichnet über den Vorschaubereich hinaus
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         egui::Frame::none().inner_margin(Margin::same(14.0)).show(ui, |ui| {
@@ -891,6 +1049,18 @@ impl Preview {
                 return;
             };
             let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+            // Bild, Video, Audio: eigene Darstellung mit Bühne (auch schon, während noch geladen wird)
+            let visual = match &self.data {
+                Some(Data::Image(..)) | Some(Data::Media(..)) => true,
+                None => matches!(convert::class_of(&p), Class::Image | Class::Audio | Class::Video),
+                _ => false,
+            };
+            if visual {
+                if let Some(o) = self.visual_ui(ui, th, icons, &p, &name) {
+                    out = Some(o);
+                }
+                return;
+            }
             ui.horizontal(|ui| {
                 let is_dir = crate::fsx::is_dir(&p);
                 let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
@@ -900,7 +1070,7 @@ impl Preview {
             ui.add_space(4.0);
             egui::Grid::new("pv_info").num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
                 for (k, v) in &self.info {
-                    ui.label(egui::RichText::new(k).size(12.0).color(th.sub));
+                    ui.label(egui::RichText::new(crate::i18n::tr(k)).size(12.0).color(th.sub));
                     ui.add(egui::Label::new(egui::RichText::new(v).size(12.0)).wrap());
                     ui.end_row();
                 }
@@ -914,152 +1084,7 @@ impl Preview {
                 Some(Data::Error(e)) => {
                     ui.label(egui::RichText::new(e).color(th.danger));
                 }
-                Some(Data::Media(info, _)) => {
-                    let info = info.clone();
-                    if let Some(o) = self.media_ui(ui, th, &p, &info, avail) {
-                        out = Some(o);
-                    }
-                }
-                Some(Data::Image(..)) => {
-                    // Textebene: erkannter Text lässt sich direkt im Bild markieren und kopieren
-                    if let Some(o) = &mut self.ocr {
-                        if let Some(r) = o.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
-                            o.rx = None;
-                            match r {
-                                Ok(w) => o.words = w,
-                                Err(e) => o.err = Some(e),
-                            }
-                            // nur für Bildschirmfotos: FOLDEX_SHOT_SELECT=1 markiert und kopiert den erkannten Text
-                            if std::env::var_os("FOLDEX_SHOT").is_some() && std::env::var_os("FOLDEX_SHOT_SELECT").is_some() {
-                                o.sel = crate::ocr::Selection::all(o.words.len());
-                                ui.ctx().copy_text(crate::ocr::all_text(&o.words));
-                            }
-                        }
-                    }
-                    let words_n = self.ocr.as_ref().map_or(0, |o| o.words.len());
-                    // Zoom-Wunsch aus den Knöpfen: Faktor, 0 = einpassen
-                    let mut zoom_req: Option<f32> = None;
-                    ui.horizontal(|ui| {
-                        let layout = if ui.available_width() < 520.0 { egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true) } else { egui::Layout::right_to_left(egui::Align::Center) };
-                        ui.with_layout(layout, |ui| {
-                            // Bildeditor nur im großen Preview (eigener Tab)
-                            if self.big && std::mem::take(&mut self.want_editor) {
-                                match crate::imgedit::ImageEditor::open(&p) {
-                                    Ok(e) => self.img_edit = Some(e),
-                                    Err(e) => set_note(&self.note, &e),
-                                }
-                            }
-                            if self.big && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Rename), "Bearbeiten", true, false).on_hover_text(crate::i18n::tr("Bildeditor: Werkzeuge, Anpassungen, Filter")).clicked() {
-                                match crate::imgedit::ImageEditor::open(&p) {
-                                    Ok(e) => self.img_edit = Some(e),
-                                    Err(e) => set_note(&self.note, &e),
-                                }
-                            }
-                            if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), "Bild kopieren", true, false).on_hover_text(crate::i18n::tr("Bild in die Zwischenablage")).clicked() {
-                                set_note(&self.note, "Bild wird kopiert …");
-                                copy_image_bg(p.clone(), self.note.clone(), ui.ctx().clone());
-                            }
-                            if words_n > 0 && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Docs), "Text kopieren", true, false).on_hover_text(crate::i18n::tr("Gesamten erkannten Text kopieren")).clicked() {
-                                if let Some(o) = &self.ocr {
-                                    ui.ctx().copy_text(crate::ocr::all_text(&o.words));
-                                    set_note(&self.note, "Text kopiert");
-                                }
-                            }
-                            if self.big {
-                                ui.add_space(8.0);
-                                if ui.add_enabled(self.img_zoom.is_some(), egui::Button::new(crate::i18n::tr("Einpassen"))).on_hover_text(crate::i18n::tr("Ganzes Bild zeigen (Doppelklick ins Bild)")).clicked() {
-                                    zoom_req = Some(0.0);
-                                }
-                                if ui.button("+").on_hover_text(crate::i18n::tr("Vergrößern (Mausrad)")).clicked() {
-                                    zoom_req = Some(1.25);
-                                }
-                                ui.label(egui::RichText::new(self.img_zoom.map_or_else(|| crate::i18n::tr("Eingepasst").to_string(), |z| format!("{:.0} %", z * 100.0))).size(12.0).color(th.sub));
-                                if ui.add_enabled(self.img_zoom.is_some(), egui::Button::new("−")).on_hover_text(crate::i18n::tr("Verkleinern (Mausrad)")).clicked() {
-                                    zoom_req = Some(0.8);
-                                }
-                            }
-                        });
-                    });
-                    let avail = ui.available_size();
-                    if let Some(t) = &self.tex {
-                        // eingepasst: so groß wie der freie Platz erlaubt (auch vergrößert), Seitenverhältnis bleibt
-                        let s = t.size_vec2().max(vec2(1.0, 1.0));
-                        let fit = (avail.x / s.x).min(avail.y / s.y).max(0.0);
-                        let k = if self.big { self.img_zoom.unwrap_or(fit) } else { fit };
-                        let size = s * k;
-                        let tex = t.id();
-                        let (ocr, note) = (&mut self.ocr, &self.note);
-                        let mut draw = |ui: &mut egui::Ui, r: Rect| {
-                            checker(ui, r, th);
-                            ui.painter().image(tex, r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                            if let Some(o) = ocr.as_mut() {
-                                if let Some(m) = crate::ocr::text_layer(ui, th, ui.id().with("pv_ocr"), r, &o.words, &mut o.sel) {
-                                    set_note(note, &m);
-                                }
-                            }
-                        };
-                        if !self.big {
-                            // kleine Vorschau: eingepasst, oben ausgerichtet
-                            let (area, _) = ui.allocate_exact_size(vec2(avail.x, size.y), egui::Sense::hover());
-                            let r = ui.painter().round_rect_to_pixels(Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top()), size));
-                            draw(ui, r);
-                        } else {
-                            // großes Preview: nur zoomen – Mausrad rein/raus am Zeiger, vergrößert mit der Maus ziehen
-                            let (view, _) = ui.allocate_exact_size(avail.max(vec2(1.0, 1.0)), egui::Sense::hover());
-                            // Verschiebung so begrenzen, dass kein leerer Rand ins Bild wandert
-                            let clamp = |pan: Vec2, size: Vec2| {
-                                let lim = ((size - view.size()) / 2.0).max(Vec2::ZERO);
-                                vec2(pan.x.clamp(-lim.x, lim.x), pan.y.clamp(-lim.y, lim.y))
-                            };
-                            let pan = clamp(self.img_pan, size);
-                            let r = ui.painter().round_rect_to_pixels(Rect::from_center_size(view.center() + pan, size));
-                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(view));
-                            child.set_clip_rect(view.intersect(ui.clip_rect()));
-                            draw(&mut child, r);
-                            let zoomed = self.img_zoom.is_some();
-                            // vergrößert: Ziehen verschiebt (liegt über der Textebene)
-                            let drag = ui.interact(view, ui.id().with("pv_img_pan"), if zoomed { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
-                            if zoomed {
-                                if drag.dragged() {
-                                    self.img_pan = clamp(pan + drag.drag_delta(), size);
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                                } else if drag.hovered() {
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                                }
-                            }
-                            let hover = ui.input(|i| i.pointer.hover_pos()).filter(|h| view.contains(*h));
-                            let mut f = 1.0;
-                            if hover.is_some() {
-                                let wheel = ui.input(|i| i.raw_scroll_delta.y);
-                                f = ui.input(|i| i.zoom_delta()) * if wheel > 0.0 { 1.2 } else if wheel < 0.0 { 1.0 / 1.2 } else { 1.0 };
-                            }
-                            let dbl = hover.is_some() && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
-                            let at = hover.unwrap_or(view.center());
-                            let new_k = match zoom_req {
-                                Some(z) if z == 0.0 => Some(fit),
-                                Some(z) => Some(k * z),
-                                None if dbl => Some(if zoomed { fit } else { 1.0f32.max(fit * 2.0) }),
-                                None if (f - 1.0).abs() > 1e-3 => Some(k * f),
-                                None => None,
-                            };
-                            if let Some(nk) = new_k {
-                                let nk = nk.min(16.0);
-                                if nk <= fit + 1e-4 {
-                                    self.img_zoom = None;
-                                    self.img_pan = Vec2::ZERO;
-                                } else {
-                                    // Punkt unter dem Zeiger bleibt stehen
-                                    let u = (at - r.min) / k;
-                                    let nsize = s * nk;
-                                    let center = at - u * nk + nsize / 2.0;
-                                    self.img_pan = clamp(center - view.center(), nsize);
-                                    self.img_zoom = Some(nk);
-                                }
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                    }
-                }
+                Some(Data::Image(..)) | Some(Data::Media(..)) => {}
                 Some(Data::Text(..)) => self.text_ui(ui, th, &p),
                 Some(Data::Archive(v)) => {
                     ui.horizontal(|ui| {
@@ -1126,10 +1151,10 @@ impl Preview {
                 }
             }
         });
-        // Vor/Zurück zur nächsten Datei derselben Art (Bild, Audio, Video)
-        if multi.is_none() && matches!(self.data, Some(Data::Image(..)) | Some(Data::Media(..))) {
-            if let Some(p) = self.target.clone() {
-                if let Some(o) = self.nav_ui(ui, th, rect, &p) {
+        // Vor/Zurück zur nächsten Datei derselben Art (Bild, Audio, Video) – am Rand der Bühne
+        if multi.is_none() {
+            if let (Some(p), Some(stage)) = (self.target.clone(), self.stage) {
+                if let Some(o) = self.nav_ui(ui, th, stage, &p) {
                     out = Some(o);
                 }
             }
@@ -1141,29 +1166,44 @@ impl Preview {
         out
     }
 
-    /// Zwei runde Pfeilknöpfe links und rechts am Rand der Vorschau. Bilder: auch Pfeiltasten links/rechts im großen Preview.
-    fn nav_ui(&mut self, ui: &mut egui::Ui, th: &Theme, rect: Rect, p: &Path) -> Option<PreviewOut> {
+    /// Zwei Pfeilknöpfe links und rechts in der Bühne, senkrecht mittig. Bilder: auch Pfeiltasten links/rechts im großen Preview.
+    fn nav_ui(&mut self, ui: &mut egui::Ui, th: &Theme, stage: Rect, p: &Path) -> Option<PreviewOut> {
         let d = if media::TOUCH { 44.0 } else { 34.0 };
-        let y = rect.center().y;
+        // zu schmal für zwei Knöpfe neben dem Inhalt: keine Knöpfe (Pfeiltasten gehen weiter)
+        let show = stage.width() >= d * 4.0 && stage.height() >= d + 8.0;
+        let y = stage.center().y;
         let mut go = 0;
-        for (dir, x) in [(-1, rect.left() + 8.0 + d / 2.0), (1, rect.right() - 8.0 - d / 2.0)] {
+        let hover = ui.input(|i| i.pointer.hover_pos());
+        for (dir, x) in [(-1, stage.left() + 10.0 + d / 2.0), (1, stage.right() - 10.0 - d / 2.0)] {
+            if !show {
+                break;
+            }
             let r = Rect::from_center_size(pos2(x, y), vec2(d, d));
+            // nur in der Nähe des Knopfes sichtbar (ein Streifen am Rand der Bühne, halbe Höhe); weich ein- und ausblenden
+            let zone = Rect::from_center_size(r.center(), vec2(d * 2.6, (stage.height() * 0.5).max(d * 2.0))).intersect(stage.expand(10.0));
+            let near = media::TOUCH || hover.is_some_and(|h| zone.contains(h));
+            let a = ui.ctx().animate_bool_with_time(ui.id().with(("pv_nav_a", dir)), near, 0.14);
+            if a <= 0.01 {
+                continue;
+            }
             let resp = ui.interact(r, ui.id().with(("pv_nav", dir)), egui::Sense::click());
             let hot = resp.hovered();
+            let mut painter = ui.painter().clone();
+            painter.set_opacity(a);
             let down = resp.is_pointer_button_down_on();
-            // wie die übrigen Knöpfe: Fläche und Rand aus dem Theme, leichter Schatten, beim Zeigen hervorgehoben
+            // Fläche und Rand aus dem Theme, leichter Schatten; außerhalb der Bühne zurückhaltend
+            let fade = if hot || near || media::TOUCH { 1.0 } else { 0.55 };
             let rad = crate::ui::rad(10.0);
-            let painter = ui.painter();
-            painter.rect_filled(r.translate(vec2(0.0, 2.0)).expand(1.0), rad, Color32::from_black_alpha(if th.dark { 90 } else { 40 }));
+            painter.add(egui::epaint::Shadow { offset: vec2(0.0, 2.0), blur: 8.0, spread: 0.0, color: Color32::from_black_alpha(if th.dark { 110 } else { 45 }).gamma_multiply(fade) }.as_shape(r, rad));
             painter.rect_filled(r, rad, th.panel);
             if hot || down {
                 painter.rect_filled(r, rad, if down { th.press } else { th.hover });
             }
-            painter.rect_stroke(r, rad, Stroke::new(1.0, if hot { th.accent } else { th.line }));
+            painter.rect_stroke(r, rad, Stroke::new(1.0, if hot { th.accent } else { th.line.gamma_multiply(fade) }));
             // schlanker Winkel in Textfarbe (beim Zeigen in Akzentfarbe)
             let (c, k) = (r.center(), d * 0.14);
             let sx = if dir < 0 { 1.0 } else { -1.0 };
-            let st = Stroke::new(1.8, if hot { th.accent } else { th.text });
+            let st = Stroke::new(1.8, if hot { th.accent } else { th.text.gamma_multiply(fade) });
             painter.line_segment([c + vec2(sx * k * 0.6, -k * 1.2), c + vec2(-sx * k * 0.6, 0.0)], st);
             painter.line_segment([c + vec2(-sx * k * 0.6, 0.0), c + vec2(sx * k * 0.6, k * 1.2)], st);
 
@@ -1188,115 +1228,290 @@ impl Preview {
         None
     }
 
-    /// Audio/Video: Bild bzw. Cover und Wellenform, darunter immer die Bedienleiste des Players. Der Player
-    /// steht sofort bereit (angehalten); abgespielt wird über die Leiste oder einen Klick ins Bild.
-    fn media_ui(&mut self, ui: &mut egui::Ui, th: &Theme, p: &Path, info: &media::Info, avail: egui::Vec2) -> Option<PreviewOut> {
-        // Steuerleiste; auf dem Telefon höher (Fingerbedienung)
-        const BAR: f32 = if media::TOUCH { 52.0 } else { 36.0 };
-        let w = avail.x;
-        if self.pip_out && self.player.is_none() {
-            // läuft im Bild-in-Bild-Fenster: Standbild und „zurückholen“
-            let mut out = None;
-            if let Some(t) = &self.tex {
-                let s = t.size_vec2().max(vec2(1.0, 1.0));
-                let h = (w * s.y / s.x).min((avail.y - 70.0).max(40.0));
-                let (r, resp) = ui.allocate_exact_size(vec2(w, h), egui::Sense::click());
-                ui.painter().rect_filled(r, crate::ui::rad(6.0), Color32::BLACK);
-                let k = (r.width() / s.x).min(r.height() / s.y);
-                ui.painter().image(t.id(), Rect::from_center_size(r.center(), s * k), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_gray(90));
-                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Läuft im Bild-in-Bild-Fenster", FontId::proportional(13.0), Color32::from_gray(225));
-                if resp.on_hover_text(crate::i18n::tr("Hier weiterspielen")).clicked() {
-                    out = Some(PreviewOut::PipBack);
-                }
-                ui.add_space(8.0);
-            }
-            if ui.button(crate::i18n::tr("Hier weiterspielen")).clicked() {
-                out = Some(PreviewOut::PipBack);
-            }
-            return out;
-        }
-        if self.player.is_none() {
-            if let Err(why) = media::playable(p, info) {
-                // nicht abspielbar: Standbild bzw. Cover und der Grund
-                let mut out = None;
-                if let Some(t) = &self.tex {
-                    fit(ui, t, w, (avail.y - 70.0).max(40.0));
-                    ui.add_space(8.0);
-                }
-                ui.add(egui::Label::new(egui::RichText::new(why).size(12.5).color(th.sub)).wrap());
-                if cfg!(windows) && ui.button(crate::i18n::tr("ffmpeg installieren …")).on_hover_text(crate::i18n::tr("Öffnet ein Terminal mit „winget install Gyan.FFmpeg“")).clicked() {
-                    out = Some(PreviewOut::InstallFfmpeg);
-                }
-                return out;
-            }
-            let mut pl = Player::new(p.to_path_buf(), info.clone(), ui.ctx(), self.volume);
-            pl.poster = self.tex.clone().filter(|_| info.has_video);
-            // nur für Bildschirmfotos (FOLDEX_SHOT): FOLDEX_SHOT_PLAYER="<Sekunden>[,menu]"
-            if let Some(v) = std::env::var("FOLDEX_SHOT_PLAYER").ok().filter(|_| std::env::var("FOLDEX_SHOT").is_ok()) {
-                pl.dev_shot(&v);
-            }
-            self.player = Some(pl);
-        }
-        // Großes Preview: Werkzeugleiste oben rechts wie bei Bild und Text – unter dem Player bleibt nur die Steuerleiste
-        let mut edit = false;
-        let mut avail = avail;
-        if self.big {
-            let y0 = ui.cursor().min.y;
-            let video = self.player.as_ref().is_some_and(Player::has_video);
-            let tip = if video { "Videoeditor: zuschneiden, ausschneiden, Ton, Tempo, Drehen, Auflösung, Format" } else { "Audioeditor: schneiden, ein-/ausblenden, Lautstärke, Normalisieren, Format" };
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    edit = crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Rename), "Bearbeiten", true, false).on_hover_text(tip).clicked();
-                });
-            });
-            ui.add_space(4.0);
-            avail.y -= ui.cursor().min.y - y0;
-        }
-        let pl = self.player.as_mut()?;
-        let top = ui.cursor().min;
-        // Platz über der Leiste (Fehlermeldung des Players steht unter der Leiste)
-        let room = (avail.y - BAR - 8.0 - if pl.err.is_some() { 18.0 } else { 0.0 }).max(48.0);
-        if pl.has_video() {
-            let h = (w / pl.aspect()).min(room);
-            let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
-            if pl.fullscreen {
-                ui.painter().rect_filled(r, crate::ui::rad(6.0), Color32::BLACK);
-                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Wiedergabe im Vollbild – Esc beendet", FontId::proportional(13.0), Color32::from_gray(200));
+    /// Ergebnis der Texterkennung abholen; die Erkennung selbst startet erst nach kurzer Anzeigezeit.
+    fn poll_ocr(&mut self, ui: &egui::Ui) {
+        if let (Some(due), Some(Data::Image(img, _))) = (self.ocr_due, &self.data) {
+            let now = std::time::Instant::now();
+            if now >= due {
+                self.ocr = Some(Ocr::start(img.clone(), ui.ctx()));
+                self.ocr_due = None;
             } else {
-                pl.video(ui, r);
+                ui.ctx().request_repaint_after(due - now);
             }
-        } else {
-            // Cover (falls vorhanden) oben, die Wellenform darunter
-            let mut wave_h = if self.tex.is_some() { (room * 0.3).clamp(56.0, 110.0).min(room) } else { room.min(180.0) };
-            if let Some(t) = &self.tex {
-                let cover_h = room - wave_h - 8.0;
-                if cover_h >= 48.0 {
-                    fit(ui, t, w, cover_h);
+        }
+        if let Some(o) = &mut self.ocr {
+            if let Some(r) = o.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+                o.rx = None;
+                match r {
+                    Ok(w) => o.words = w,
+                    Err(e) => o.err = Some(e),
+                }
+                // nur für Bildschirmfotos: FOLDEX_SHOT_SELECT=1 markiert und kopiert den erkannten Text
+                if std::env::var_os("FOLDEX_SHOT").is_some() && std::env::var_os("FOLDEX_SHOT_SELECT").is_some() {
+                    o.sel = crate::ocr::Selection::all(o.words.len());
+                    ui.ctx().copy_text(crate::ocr::all_text(&o.words));
+                }
+            }
+        }
+    }
+
+    /// Kennzeile: Typ · Maße · Dauer · Größe
+    fn facts(&self, p: &Path) -> String {
+        let get = |k: &str| self.info.iter().find(|(a, _)| a == k || a == crate::i18n::tr(k)).map(|(_, v)| v.clone());
+        let ext = convert::ext_of(p).to_uppercase();
+        let dims = get("Abmessungen").or_else(|| get("Auflösung")).map(|d| d.trim_end_matches(" px").to_string());
+        [Some(ext).filter(|e| !e.is_empty()), dims, get("Dauer"), get("Größe")].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
+    }
+
+    /// Player bereitstellen (angehalten), sobald die Kenndaten da sind. Err = nicht abspielbar (Grund).
+    fn ensure_player(&mut self, ui: &egui::Ui, p: &Path, info: &media::Info) -> Result<(), String> {
+        if self.player.is_some() || self.pip_out {
+            return Ok(());
+        }
+        media::playable(p, info)?;
+        let mut pl = Player::new(p.to_path_buf(), info.clone(), ui.ctx(), self.volume);
+        pl.poster = self.tex.clone().filter(|_| info.has_video);
+        // nur für Bildschirmfotos (FOLDEX_SHOT): FOLDEX_SHOT_PLAYER="<Sekunden>[,menu]"
+        if let Some(v) = std::env::var("FOLDEX_SHOT_PLAYER").ok().filter(|_| std::env::var("FOLDEX_SHOT").is_ok()) {
+            pl.dev_shot(&v);
+        }
+        self.player = Some(pl);
+        Ok(())
+    }
+
+    /// Bild, Video, Audio: oben die Bühne mit dem Inhalt, darunter Name, Kennzeile, Steuerung und Details.
+    /// Im großen Preview: Kopfzeile mit den Aktionen, die Bühne füllt den Rest, Details auf Wunsch rechts.
+    fn visual_ui(&mut self, ui: &mut egui::Ui, th: &Theme, icons: &mut Icons, p: &Path, name: &str) -> Option<PreviewOut> {
+        self.poll_ocr(ui);
+        let info = match &self.data {
+            Some(Data::Media(i, _)) => Some(i.clone()),
+            _ => None,
+        };
+        let kind = match (&self.data, &info) {
+            (Some(Data::Image(..)), _) => Kind::Image,
+            (_, Some(i)) if i.has_video => Kind::Video,
+            (_, Some(_)) => Kind::Audio,
+            _ => match convert::class_of(p) {
+                Class::Video => Kind::Video,
+                Class::Audio => Kind::Audio,
+                _ => Kind::Image,
+            },
+        };
+        let (title, byline) = match &info {
+            Some(i) if kind == Kind::Audio => (
+                i.title.clone().unwrap_or_else(|| Path::new(name).file_stem().map_or_else(|| name.to_string(), |s| s.to_string_lossy().into_owned())),
+                [i.artist.clone(), i.album.clone()].into_iter().flatten().collect::<Vec<_>>().join("  ·  "),
+            ),
+            _ => (name.to_string(), String::new()),
+        };
+        let why = info.as_ref().and_then(|i| self.ensure_player(ui, p, i).err());
+        let v = Vis { kind, facts: self.facts(p), title, byline, why };
+        let mut out = if self.big { self.visual_big(ui, th, icons, p, name, &v) } else { self.visual_side(ui, th, icons, p, &v) };
+        if let Some(pl) = &mut self.player {
+            if std::mem::take(&mut pl.pip_request) {
+                out = Some(PreviewOut::Pip);
+            }
+        }
+        out
+    }
+
+    /// Schmale Vorschau neben der Liste
+    fn visual_side(&mut self, ui: &mut egui::Ui, th: &Theme, icons: &mut Icons, p: &Path, v: &Vis) -> Option<PreviewOut> {
+        let mut out = None;
+        let w = ui.available_width();
+        let full_h = ui.available_height();
+        let top = ui.cursor().min;
+        match v.kind {
+            Kind::Image => {
+                let a = self.aspect_hint(icons, p, 4.0 / 3.0);
+                let h = (w / a).min(full_h * 0.62).max(90.0);
+                let (stage, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+                self.stage = Some(stage);
+                self.image_view(ui, th, icons, p, stage, None);
+            }
+            Kind::Video => {
+                let a = self.player.as_ref().map_or_else(|| self.aspect_hint(icons, p, 16.0 / 9.0), Player::aspect);
+                let h = (w / a).min(full_h * 0.55).max(90.0);
+                let (stage, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+                self.stage = Some(stage);
+                if let Some(o) = self.video_stage(ui, th, icons, p, stage) {
+                    out = Some(o);
+                }
+                if self.player.is_some() {
                     ui.add_space(8.0);
-                } else {
-                    wave_h = room.min(180.0);
+                    let (cr, _) = ui.allocate_exact_size(vec2(w, BAR), egui::Sense::hover());
+                    self.controls_bar(ui, th, cr);
                 }
             }
-            let (r, _) = ui.allocate_exact_size(vec2(w, wave_h), egui::Sense::hover());
-            match &self.wave {
-                Some(wv) => pl.waveform(ui, th, r, wv),
-                None => {
-                    ui.painter().rect_filled(r, crate::ui::rad(8.0), th.field);
+            Kind::Audio => {
+                let side = (w * 0.62).clamp(96.0, 240.0).min((full_h * 0.38).max(96.0));
+                let (stage, _) = ui.allocate_exact_size(vec2(w, side + 8.0), egui::Sense::hover());
+                self.stage = Some(stage);
+                self.cover_art(ui, th, Rect::from_center_size(stage.center() - vec2(0.0, 4.0), vec2(side, side)));
+            }
+        }
+        ui.add_space(12.0);
+        ui.add(egui::Label::new(egui::RichText::new(&v.title).size(16.0).strong().color(th.text)).wrap());
+        if !v.byline.is_empty() {
+            ui.add(egui::Label::new(egui::RichText::new(&v.byline).size(12.5).color(th.text.gamma_multiply(0.75))).wrap());
+        }
+        if !v.facts.is_empty() {
+            ui.add_space(1.0);
+            ui.add(egui::Label::new(egui::RichText::new(&v.facts).size(12.0).color(th.sub)).wrap());
+        }
+        if v.kind == Kind::Audio && self.player.is_some() {
+            ui.add_space(12.0);
+            let (wr, _) = ui.allocate_exact_size(vec2(w, 60.0), egui::Sense::hover());
+            self.wave_ui(ui, th, wr);
+            ui.add_space(8.0);
+            let (cr, _) = ui.allocate_exact_size(vec2(w, BAR), egui::Sense::hover());
+            self.controls_bar(ui, th, cr);
+        }
+        if self.player.is_some() {
+            self.player_keys(ui, Rect::from_min_max(top, pos2(top.x + w, ui.cursor().min.y)));
+        }
+        if let Some(why) = &v.why {
+            ui.add_space(10.0);
+            if let Some(o) = why_ui(ui, th, why) {
+                out = Some(o);
+            }
+        }
+        if v.kind == Kind::Image && self.tex.is_some() {
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| self.image_actions(ui, th, p));
+        }
+        ui.add_space(14.0);
+        self.details_ui(ui, th);
+        out
+    }
+
+    /// Großes Preview (eigener Tab)
+    fn visual_big(&mut self, ui: &mut egui::Ui, th: &Theme, icons: &mut Icons, p: &Path, name: &str, v: &Vis) -> Option<PreviewOut> {
+        let mut out = None;
+        let mut zoom_req: Option<f32> = None;
+        let mut edit = false;
+        let w = ui.available_width();
+        // Kopfzeile: Symbol, Name und Kennzeile links, Aktionen rechts
+        let (hr, _) = ui.allocate_exact_size(vec2(w, 42.0), egui::Sense::hover());
+        let mut right = ui.new_child(egui::UiBuilder::new().max_rect(hr).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        right.spacing_mut().item_spacing.x = 6.0;
+        if crate::ui::tool_btn(&mut right, th, crate::ui::Ic::Info, crate::i18n::tr("Details"), true, self.show_details).clicked() {
+            self.show_details = !self.show_details;
+        }
+        if crate::ui::tool_btn(&mut right, th, crate::ui::Ic::Share, crate::i18n::tr("Teilen"), true, false).clicked() {
+            out = Some(PreviewOut::Share(p.to_path_buf()));
+        }
+        match v.kind {
+            Kind::Image => {
+                if std::mem::take(&mut self.want_editor) {
+                    self.open_image_editor(p);
+                }
+                if self.tex.is_some() {
+                    if crate::ui::cmd_btn(&mut right, th, Some(crate::ui::Ic::Pencil), "Bearbeiten", true, false).on_hover_text(crate::i18n::tr("Bildeditor: Werkzeuge, Anpassungen, Filter")).clicked() {
+                        self.open_image_editor(p);
+                    }
+                    self.image_actions(&mut right, th, p);
+                    right.add_space(4.0);
+                    zoom_req = self.zoom_group(&mut right, th);
+                }
+            }
+            _ => {
+                if self.player.is_some() {
+                    let tip = if v.kind == Kind::Video { "Videoeditor: zuschneiden, ausschneiden, Ton, Tempo, Drehen, Auflösung, Format" } else { "Audioeditor: schneiden, ein-/ausblenden, Lautstärke, Normalisieren, Format" };
+                    edit = crate::ui::cmd_btn(&mut right, th, Some(crate::ui::Ic::Pencil), "Bearbeiten", true, false).on_hover_text(crate::i18n::tr(tip)).clicked();
                 }
             }
         }
-        ui.add_space(8.0);
-        let (cr, _) = ui.allocate_exact_size(vec2(w, BAR), egui::Sense::hover());
-        ui.painter().rect_filled(cr, crate::ui::rad(8.0), th.field);
-        pl.controls(ui, th, cr.shrink2(vec2(6.0, 2.0)), false);
-        let area = Rect::from_min_max(top, pos2(top.x + w, cr.bottom()));
-        self.hot = ui.rect_contains_pointer(area);
-        if self.hot && !pl.fullscreen {
-            pl.keys(ui);
+        let used = right.min_rect();
+        let text_right = if used.width() > 1.0 { used.left() - 14.0 } else { hr.right() };
+        let ir = Rect::from_center_size(pos2(hr.left() + 13.0, hr.center().y), vec2(26.0, 26.0));
+        icons.paint(ui.painter(), ir, IconKind::File, name, ext_buf(name).as_str(), false, || p.to_path_buf());
+        let tr_ = Rect::from_min_max(pos2(ir.right() + 10.0, hr.top()), pos2(text_right.max(ir.right() + 40.0), hr.bottom()));
+        let mut tu = ui.new_child(egui::UiBuilder::new().max_rect(tr_).layout(egui::Layout::top_down(egui::Align::Min)));
+        tu.spacing_mut().item_spacing.y = 1.0;
+        tu.add_space(2.0);
+        tu.add(egui::Label::new(egui::RichText::new(name).size(15.0).strong().color(th.text)).truncate());
+        if !v.facts.is_empty() {
+            tu.add(egui::Label::new(egui::RichText::new(&v.facts).size(12.0).color(th.sub)).truncate());
         }
-        // Audio- bzw. Videoeditor nur im großen Preview (eigener Tab), Knopf oben in der Werkzeugleiste
+        ui.add_space(10.0);
+        let body = ui.available_rect_before_wrap();
+        ui.allocate_rect(body, egui::Sense::hover());
+        let (content, side) = if self.show_details && body.width() > 560.0 {
+            let sw = 270.0;
+            (Rect::from_min_max(body.min, pos2(body.right() - sw - 12.0, body.bottom())), Some(Rect::from_min_max(pos2(body.right() - sw, body.top()), body.max)))
+        } else {
+            (body, None)
+        };
+        if let Some(sr) = side {
+            ui.painter().rect_filled(sr, crate::ui::rad(10.0), th.field);
+            let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink(14.0)).layout(egui::Layout::top_down(egui::Align::Min)));
+            su.set_clip_rect(sr.intersect(ui.clip_rect()));
+            self.details_list(&mut su, th);
+        }
+        match v.kind {
+            Kind::Image => {
+                self.stage = Some(content);
+                self.image_view(ui, th, icons, p, content, zoom_req);
+            }
+            Kind::Video => {
+                let stage = Rect::from_min_max(content.min, pos2(content.right(), (content.bottom() - BAR - 10.0).max(content.top() + 40.0)));
+                self.stage = Some(stage);
+                if let Some(o) = self.video_stage(ui, th, icons, p, stage) {
+                    out = Some(o);
+                }
+                if self.player.is_some() {
+                    self.controls_bar(ui, th, Rect::from_min_max(pos2(content.left(), stage.bottom() + 10.0), pos2(content.right(), stage.bottom() + 10.0 + BAR)));
+                    self.player_keys(ui, content);
+                }
+            }
+            Kind::Audio => {
+                // Spalte in der Mitte: Cover, Titel, Wellenform, Steuerleiste
+                self.stage = Some(content);
+                let col_w = (content.width() - 120.0).clamp(120.0, 640.0);
+                let mut cover = (content.height() - 250.0).clamp(0.0, 300.0);
+                if cover < 90.0 {
+                    cover = 0.0;
+                }
+                let total = cover + if cover > 0.0 { 22.0 } else { 0.0 } + 46.0 + 16.0 + 84.0 + 10.0 + BAR;
+                let cx = content.center().x;
+                let y0 = (content.center().y - total / 2.0).max(content.top());
+                let mut y = y0;
+                if cover > 0.0 {
+                    self.cover_art(ui, th, Rect::from_center_size(pos2(cx, y + cover / 2.0), vec2(cover, cover)));
+                    y += cover + 22.0;
+                }
+                let mut tu = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(cx - col_w / 2.0, y), vec2(col_w, 46.0))).layout(egui::Layout::top_down(egui::Align::Center)));
+                tu.spacing_mut().item_spacing.y = 2.0;
+                tu.add(egui::Label::new(egui::RichText::new(&v.title).size(18.0).strong().color(th.text)).truncate());
+                if !v.byline.is_empty() {
+                    tu.add(egui::Label::new(egui::RichText::new(&v.byline).size(13.0).color(th.sub)).truncate());
+                }
+                y += 46.0 + 16.0;
+                if self.player.is_some() {
+                    self.wave_ui(ui, th, Rect::from_min_size(pos2(cx - col_w / 2.0, y), vec2(col_w, 84.0)));
+                    y += 84.0 + 10.0;
+                    self.controls_bar(ui, th, Rect::from_min_size(pos2(cx - col_w / 2.0, y), vec2(col_w, BAR)));
+                    self.player_keys(ui, Rect::from_min_max(pos2(cx - col_w / 2.0, y0), pos2(cx + col_w / 2.0, y + BAR)));
+                } else if let Some(why) = &v.why {
+                    let mut wu = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(cx - col_w / 2.0, y), vec2(col_w, 80.0))).layout(egui::Layout::top_down(egui::Align::Center)));
+                    if let Some(o) = why_ui(&mut wu, th, why) {
+                        out = Some(o);
+                    }
+                }
+            }
+        }
+        if v.kind == Kind::Video && self.player.is_none() {
+            if let (Some(why), Some(stage)) = (&v.why, self.stage) {
+                let mut wu = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(stage.left(), stage.bottom() + 10.0), vec2(stage.width(), 70.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+                if let Some(o) = why_ui(&mut wu, th, why) {
+                    out = Some(o);
+                }
+            }
+        }
+        // Audio- bzw. Videoeditor (Knopf oben in der Kopfzeile)
         if edit {
-            {
+            if let (Some(pl), Some(Data::Media(info, _))) = (&mut self.player, &self.data) {
                 pl.pause();
                 let vol = pl.volume;
                 if pl.has_video() {
@@ -1312,21 +1527,354 @@ impl Preview {
                 }
             }
         }
-        if std::mem::take(&mut pl.pip_request) {
-            return Some(PreviewOut::Pip);
+        out
+    }
+
+    fn open_image_editor(&mut self, p: &Path) {
+        match crate::imgedit::ImageEditor::open(p) {
+            Ok(e) => self.img_edit = Some(e),
+            Err(e) => set_note(&self.note, &e),
+        }
+    }
+
+    /// Bild kopieren, erkannten Text kopieren
+    fn image_actions(&mut self, ui: &mut egui::Ui, th: &Theme, p: &Path) {
+        let words_n = self.ocr.as_ref().map_or(0, |o| o.words.len());
+        if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), "Bild kopieren", true, false).on_hover_text(crate::i18n::tr("Bild in die Zwischenablage")).clicked() {
+            set_note(&self.note, "Bild wird kopiert …");
+            copy_image_bg(p.to_path_buf(), self.note.clone(), ui.ctx().clone());
+        }
+        if words_n > 0 && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Docs), "Text kopieren", true, false).on_hover_text(crate::i18n::tr("Gesamten erkannten Text kopieren")).clicked() {
+            if let Some(o) = &self.ocr {
+                ui.ctx().copy_text(crate::ocr::all_text(&o.words));
+                set_note(&self.note, "Text kopiert");
+            }
+        }
+    }
+
+    /// Zoom als eine Gruppe: − | 100 % | + | Einpassen. Rückgabe: Faktor, 0 = einpassen.
+    fn zoom_group(&self, ui: &mut egui::Ui, th: &Theme) -> Option<f32> {
+        let mut req = None;
+        egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(crate::ui::rad(8.0)).inner_margin(Margin::symmetric(3.0, 2.0)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let btn = |ui: &mut egui::Ui, s: &str, on: bool, tip: &str| {
+                ui.add_enabled(on, egui::Button::new(egui::RichText::new(s).size(13.0).color(th.text)).frame(false).min_size(vec2(28.0, 24.0))).on_hover_text(crate::i18n::tr(tip)).clicked()
+            };
+            let zoomed = self.img_zoom.is_some();
+            if btn(ui, crate::i18n::tr("Einpassen"), zoomed, "Ganzes Bild zeigen (Doppelklick ins Bild)") {
+                req = Some(0.0);
+            }
+            let (sep, _) = ui.allocate_exact_size(vec2(9.0, 18.0), egui::Sense::hover());
+            ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0, th.line));
+            if btn(ui, "+", true, "Vergrößern (Mausrad)") {
+                req = Some(1.25);
+            }
+            let pct = format!("{:.0} %", self.fit_k * 100.0);
+            let (lr, _) = ui.allocate_exact_size(vec2(52.0, 24.0), egui::Sense::hover());
+            ui.painter().text(lr.center(), egui::Align2::CENTER_CENTER, pct, FontId::proportional(12.0), th.sub);
+            if btn(ui, "−", zoomed, "Verkleinern (Mausrad)") {
+                req = Some(0.8);
+            }
+        });
+        req
+    }
+
+    /// Seitenverhältnis für die Bühne, bevor das Bild da ist: geladenes Bild, Miniatur aus der Liste, sonst `def`
+    fn aspect_hint(&self, icons: &Icons, p: &Path, def: f32) -> f32 {
+        let s = self.tex.as_ref().map(TextureHandle::size_vec2).or_else(|| icons.thumb_of(p).map(|t| t.size_vec2()));
+        s.filter(|s| s.x > 0.0 && s.y > 0.0).map_or(def, |s| s.x / s.y).clamp(0.3, 4.0)
+    }
+
+    /// Bild in `view` zeichnen: eingepasst; im großen Preview mit Zoom (Mausrad, Knöpfe, Doppelklick) und
+    /// Verschieben. Solange es lädt: die Miniatur aus der Dateiliste (falls vorhanden) mit kleinem Ladekreis.
+    fn image_view(&mut self, ui: &mut egui::Ui, th: &Theme, icons: &Icons, p: &Path, view: Rect, zoom_req: Option<f32>) {
+        let Some(t) = self.tex.clone() else {
+            match icons.thumb_of(p) {
+                Some(th_tex) => {
+                    let s = th_tex.size_vec2().max(vec2(1.0, 1.0));
+                    let r = Rect::from_center_size(view.center(), s * (view.width() / s.x).min(view.height() / s.y));
+                    egui::Image::from_texture((th_tex.id(), r.size())).rounding(crate::ui::rad(8.0)).tint(Color32::from_gray(210)).paint_at(ui, r);
+                    let c = pos2(r.right() - 16.0, r.bottom() - 16.0);
+                    ui.painter().circle_filled(c, 12.0, Color32::from_black_alpha(130));
+                    ui.put(Rect::from_center_size(c, vec2(14.0, 14.0)), egui::Spinner::new().color(Color32::WHITE));
+                }
+                None => {
+                    ui.painter().rect_filled(view, crate::ui::rad(10.0), th.field);
+                    ui.put(Rect::from_center_size(view.center(), vec2(22.0, 22.0)), egui::Spinner::new().color(th.sub));
+                }
+            }
+            return;
+        };
+        let s = t.size_vec2().max(vec2(1.0, 1.0));
+        let fit = (view.width() / s.x).min(view.height() / s.y).max(0.0);
+        let k = if self.big { self.img_zoom.unwrap_or(fit) } else { fit };
+        // Zoomanzeige bezieht sich aufs Original (die Vorschau ist evtl. verkleinert geladen)
+        self.fit_k = k * s.x / self.orig_w.max(1.0);
+        let size = s * k;
+        // Verschiebung so begrenzen, dass kein leerer Rand ins Bild wandert
+        let clamp = |pan: Vec2, size: Vec2| {
+            let lim = ((size - view.size()) / 2.0).max(Vec2::ZERO);
+            vec2(pan.x.clamp(-lim.x, lim.x), pan.y.clamp(-lim.y, lim.y))
+        };
+        let pan = if self.big { clamp(self.img_pan, size) } else { Vec2::ZERO };
+        let r = ui.painter().round_rect_to_pixels(Rect::from_center_size(view.center() + pan, size));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(view));
+        child.set_clip_rect(view.intersect(ui.clip_rect()));
+        let zoomed = self.img_zoom.is_some() && self.big;
+        if self.alpha {
+            checker(&child, r, th);
+        }
+        // abgerundete Ecken, solange das ganze Bild zu sehen ist (kleine Pixelbilder bleiben eckig und scharf)
+        let round = if zoomed || self.alpha || s.x.max(s.y) <= 256.0 { 0.0 } else { crate::ui::rad(8.0) };
+        egui::Image::from_texture((t.id(), size)).rounding(round).paint_at(&child, r);
+        if let Some(o) = self.ocr.as_mut() {
+            if let Some(m) = crate::ocr::text_layer(&mut child, th, ui.id().with("pv_ocr"), r, &o.words, &mut o.sel) {
+                set_note(&self.note, &m);
+            }
+        }
+        if !self.big {
+            return;
+        }
+        // großes Preview: Mausrad rein/raus am Zeiger, vergrößert mit der Maus ziehen
+        let drag = ui.interact(view, ui.id().with("pv_img_pan"), if zoomed { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
+        if zoomed {
+            if drag.dragged() {
+                self.img_pan = clamp(pan + drag.drag_delta(), size);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if drag.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+        let hover = ui.input(|i| i.pointer.hover_pos()).filter(|h| view.contains(*h));
+        let mut f = 1.0;
+        if hover.is_some() {
+            let wheel = ui.input(|i| i.raw_scroll_delta.y);
+            f = ui.input(|i| i.zoom_delta()) * if wheel > 0.0 { 1.2 } else if wheel < 0.0 { 1.0 / 1.2 } else { 1.0 };
+        }
+        let dbl = hover.is_some() && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+        let at = hover.unwrap_or(view.center());
+        let new_k = match zoom_req {
+            Some(z) if z == 0.0 => Some(fit),
+            Some(z) => Some(k * z),
+            None if dbl => Some(if zoomed { fit } else { 1.0f32.max(fit * 2.0) }),
+            None if (f - 1.0).abs() > 1e-3 => Some(k * f),
+            None => None,
+        };
+        if let Some(nk) = new_k {
+            let nk = nk.min(16.0);
+            if nk <= fit + 1e-4 {
+                self.img_zoom = None;
+                self.img_pan = Vec2::ZERO;
+            } else {
+                // Punkt unter dem Zeiger bleibt stehen
+                let u = (at - r.min) / k;
+                let nsize = s * nk;
+                let center = at - u * nk + nsize / 2.0;
+                self.img_pan = clamp(center - view.center(), nsize);
+                self.img_zoom = Some(nk);
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Video (bzw. Standbild, Bild-in-Bild-Hinweis, Ladeanzeige) in `r`
+    fn video_stage(&mut self, ui: &mut egui::Ui, th: &Theme, icons: &Icons, p: &Path, r: Rect) -> Option<PreviewOut> {
+        let rad = crate::ui::rad(10.0);
+        let poster = |ui: &egui::Ui, t: &TextureHandle, tint: Color32| {
+            let s = t.size_vec2().max(vec2(1.0, 1.0));
+            let ir = Rect::from_center_size(r.center(), s * (r.width() / s.x).min(r.height() / s.y));
+            egui::Image::from_texture((t.id(), ir.size())).rounding(rad).tint(tint).paint_at(ui, ir);
+        };
+        if self.pip_out && self.player.is_none() {
+            // läuft im Bild-in-Bild-Fenster: Standbild abgedunkelt, Klick holt es zurück
+            let resp = ui.interact(r, ui.id().with("pv_pipback"), egui::Sense::click());
+            ui.painter().rect_filled(r, rad, Color32::BLACK);
+            if let Some(t) = &self.tex {
+                poster(ui, t, Color32::from_gray(70));
+            }
+            ui.painter().text(r.center() - vec2(0.0, 9.0), egui::Align2::CENTER_CENTER, crate::i18n::tr("Läuft im Bild-in-Bild-Fenster"), FontId::proportional(13.5), Color32::from_gray(235));
+            ui.painter().text(r.center() + vec2(0.0, 11.0), egui::Align2::CENTER_CENTER, crate::i18n::tr("Klicken, um hier weiterzuspielen"), FontId::proportional(12.0), Color32::from_gray(170));
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                return Some(PreviewOut::PipBack);
+            }
+            return None;
+        }
+        match &mut self.player {
+            Some(pl) if pl.fullscreen => {
+                ui.painter().rect_filled(r, rad, Color32::BLACK);
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, crate::i18n::tr("Wiedergabe im Vollbild – Esc beendet"), FontId::proportional(13.0), Color32::from_gray(200));
+            }
+            Some(pl) => {
+                pl.video(ui, r);
+                // angehalten: ruhiger Abspielknopf in der Mitte (Klick ins Bild spielt ab)
+                if pl.is_paused() && pl.err.is_none() && r.height() >= 90.0 {
+                    let c = r.center();
+                    let hot = ui.rect_contains_pointer(r);
+                    let p = ui.painter();
+                    p.circle_filled(c, 28.0, Color32::from_black_alpha(if hot { 170 } else { 130 }));
+                    p.circle_stroke(c, 28.0, Stroke::new(1.0, Color32::from_white_alpha(50)));
+                    let k = 10.0;
+                    p.add(egui::Shape::convex_polygon(vec![c + vec2(-k * 0.7, -k), c + vec2(k * 1.0, 0.0), c + vec2(-k * 0.7, k)], Color32::WHITE, Stroke::NONE));
+                }
+            }
+            None => {
+                ui.painter().rect_filled(r, rad, Color32::BLACK);
+                match self.tex.clone().or_else(|| icons.thumb_of(p)) {
+                    Some(t) => poster(ui, &t, Color32::WHITE),
+                    None if self.data.is_none() => {
+                        ui.put(Rect::from_center_size(r.center(), vec2(22.0, 22.0)), egui::Spinner::new().color(Color32::from_gray(200)));
+                    }
+                    None => {}
+                }
+            }
         }
         None
     }
+
+    /// Cover im Quadrat `r` (mittig beschnitten) mit weichem Schatten; ohne Cover ein ruhiges Motiv mit Note.
+    fn cover_art(&self, ui: &egui::Ui, th: &Theme, r: Rect) {
+        let rad = crate::ui::rad(12.0);
+        let p = ui.painter();
+        p.add(egui::epaint::Shadow { offset: vec2(0.0, 10.0), blur: 28.0, spread: 0.0, color: Color32::from_black_alpha(if th.dark { 120 } else { 40 }) }.as_shape(r, rad));
+        match &self.tex {
+            Some(t) => {
+                let s = t.size_vec2().max(vec2(1.0, 1.0));
+                let a = s.x / s.y;
+                let uv = if a > 1.0 {
+                    let d = (1.0 - 1.0 / a) / 2.0;
+                    Rect::from_min_max(pos2(d, 0.0), pos2(1.0 - d, 1.0))
+                } else {
+                    let d = (1.0 - a) / 2.0;
+                    Rect::from_min_max(pos2(0.0, d), pos2(1.0, 1.0 - d))
+                };
+                egui::Image::from_texture((t.id(), r.size())).uv(uv).rounding(rad).paint_at(ui, r);
+            }
+            None => audio_art(p, th, r, rad),
+        }
+    }
+
+    fn wave_ui(&mut self, ui: &mut egui::Ui, th: &Theme, r: Rect) {
+        match (&mut self.player, &self.wave) {
+            (Some(pl), Some(wv)) => pl.waveform(ui, th, r, wv),
+            _ => {
+                ui.painter().rect_filled(r, crate::ui::rad(10.0), th.field);
+            }
+        }
+    }
+
+    fn controls_bar(&mut self, ui: &mut egui::Ui, th: &Theme, r: Rect) {
+        if let Some(pl) = &mut self.player {
+            ui.painter().rect_filled(r, crate::ui::rad(10.0), th.field);
+            pl.controls(ui, th, r.shrink2(vec2(6.0, 2.0)), false);
+        }
+    }
+
+    /// Maus über dem Player → Tasten (Leertaste, Pfeile) gehören ihm
+    fn player_keys(&mut self, ui: &egui::Ui, area: Rect) {
+        self.hot = ui.rect_contains_pointer(area);
+        if let Some(pl) = &mut self.player {
+            if self.hot && !pl.fullscreen {
+                pl.keys(ui);
+            }
+        }
+    }
+
+    /// Details als ruhige Liste unter einer feinen Linie (schmale Vorschau)
+    fn details_ui(&self, ui: &mut egui::Ui, th: &Theme) {
+        if self.info.is_empty() {
+            return;
+        }
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), egui::Sense::hover());
+        ui.painter().rect_filled(line, 0.0, th.line);
+        ui.add_space(12.0);
+        egui::ScrollArea::vertical().id_salt("pv_details").auto_shrink([false, true]).show(ui, |ui| self.details_list(ui, th));
+    }
+
+    fn details_list(&self, ui: &mut egui::Ui, th: &Theme) {
+        ui.label(egui::RichText::new(crate::i18n::tr("Details")).size(12.5).strong().color(th.text));
+        ui.add_space(6.0);
+        egui::Grid::new("pv_info").num_columns(2).min_col_width(78.0).spacing([12.0, 6.0]).show(ui, |ui| {
+            for (k, v) in &self.info {
+                ui.label(egui::RichText::new(crate::i18n::tr(k)).size(12.0).color(th.sub));
+                ui.add(egui::Label::new(egui::RichText::new(v).size(12.0).color(th.text)).wrap());
+                ui.end_row();
+            }
+        });
+    }
 }
 
-/// Bild (Cover, Standbild) in voller Breite `w` und höchstens `max_h` Höhe einpassen: Seitenverhältnis bleibt,
-/// waagerecht zentriert.
-fn fit(ui: &mut egui::Ui, t: &TextureHandle, w: f32, max_h: f32) {
-    let s = t.size_vec2().max(vec2(1.0, 1.0));
-    let size = s * (w / s.x).min(max_h / s.y).max(0.0);
-    let (area, _) = ui.allocate_exact_size(vec2(w, size.y), egui::Sense::hover());
-    let r = Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top()), size);
-    ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+/// Höhe der Steuerleiste des Players; auf dem Telefon höher (Fingerbedienung)
+const BAR: f32 = if media::TOUCH { 52.0 } else { 38.0 };
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Image,
+    Video,
+    Audio,
+}
+
+/// Was die Bild-/Medienansicht zeigt
+struct Vis {
+    kind: Kind,
+    /// Kennzeile: Typ · Maße · Dauer · Größe
+    facts: String,
+    title: String,
+    /// Audio: Interpret · Album
+    byline: String,
+    /// nicht abspielbar: Grund
+    why: Option<String>,
+}
+
+/// Motiv für Audio ohne Cover: getönte Kachel mit Schallplatte (Rillen, Etikett in Akzentfarbe) und
+/// einer Pegelleiste darunter – erkennbar als Musik, ohne nach Clipart auszusehen.
+fn audio_art(p: &egui::Painter, th: &Theme, r: Rect, rad: f32) {
+    let base = lerp_color(th.field, th.accent, if th.dark { 0.16 } else { 0.10 });
+    p.rect_filled(r, rad, base);
+    p.rect_stroke(r, rad, Stroke::new(1.0, th.accent.gamma_multiply(0.22)));
+    let s = r.width();
+    let c = r.center() - vec2(0.0, s * 0.07);
+    let disc = s * 0.30;
+    let vinyl = if th.dark { Color32::from_gray(18) } else { Color32::from_gray(34) };
+    p.circle_filled(c + vec2(0.0, s * 0.012), disc, Color32::from_black_alpha(60));
+    p.circle_filled(c, disc, vinyl);
+    // Rillen
+    for k in 1..6 {
+        let rr = disc * (0.42 + k as f32 * 0.1);
+        p.circle_stroke(c, rr, Stroke::new((s * 0.004).max(0.8), Color32::from_white_alpha(14)));
+    }
+    // Lichtkante
+    let arc: Vec<egui::Pos2> = (0..=16).map(|i| {
+        let t = -2.4 + i as f32 / 16.0 * 1.0;
+        c + vec2(t.cos(), t.sin()) * disc * 0.86
+    }).collect();
+    p.add(egui::Shape::line(arc, Stroke::new((s * 0.012).max(1.2), Color32::from_white_alpha(40))));
+    p.circle_filled(c, disc * 0.36, th.accent);
+    p.circle_filled(c, disc * 0.07, base);
+    // Pegelleiste unter der Platte
+    let n = 13;
+    let bw = s * 0.026;
+    let gap = s * 0.022;
+    let total = n as f32 * bw + (n - 1) as f32 * gap;
+    let y = r.bottom() - s * 0.13;
+    for i in 0..n {
+        let h = s * (0.025 + 0.06 * (((i as f32 * 1.7).sin() * 0.5 + 0.5) * (1.0 - ((i as f32 - 6.0) / 7.0).abs() * 0.6)));
+        let x = r.center().x - total / 2.0 + i as f32 * (bw + gap);
+        p.rect_filled(Rect::from_min_max(pos2(x, y - h), pos2(x + bw, y + h)), bw / 2.0, th.accent.gamma_multiply(0.55));
+    }
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Nicht abspielbar: Grund und (Windows) ffmpeg installieren
+fn why_ui(ui: &mut egui::Ui, th: &Theme, why: &str) -> Option<PreviewOut> {
+    ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr(why)).size(12.5).color(th.sub)).wrap());
+    if cfg!(windows) && ui.button(crate::i18n::tr("ffmpeg installieren …")).on_hover_text(crate::i18n::tr("Öffnet ein Terminal mit „winget install Gyan.FFmpeg“")).clicked() {
+        return Some(PreviewOut::InstallFfmpeg);
+    }
+    None
 }
 
 /// Zeile einer Inhaltsliste (Ordner, Archiv): Symbol wie in der Dateiliste, Name, rechts optional Größe.

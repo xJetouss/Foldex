@@ -343,6 +343,65 @@ pub fn base64(data: &[u8]) -> String {
     s
 }
 
+/// Mit dem image-Paket dekodieren und die EXIF-Drehung anwenden (Handyfotos liegen oft quer gespeichert).
+fn decode_oriented(src: &Path) -> Result<image::DynamicImage, String> {
+    use image::ImageDecoder;
+    let mut dec = image::ImageReader::open(src)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .into_decoder()
+        .map_err(|e| format!("Bild kann nicht gelesen werden: {e}"))?;
+    let o = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(dec).map_err(|e| format!("Bild kann nicht gelesen werden: {e}"))?;
+    img.apply_orientation(o);
+    Ok(img)
+}
+
+/// Für Vorschauen: wie `load_image`, aber nur so groß wie nötig (längste Seite etwa `max_side`). JPEG wird
+/// schon beim Dekodieren auf 1/2, 1/4 oder 1/8 verkleinert – bei Handyfotos ein Vielfaches schneller.
+/// Liefert auch die Originalmaße (nach der Drehung).
+pub fn load_image_max(src: &Path, max_side: u32) -> Result<(image::DynamicImage, (u32, u32)), String> {
+    if matches!(ext_of(src).as_str(), "jpg" | "jpeg" | "jfif" | "jpe") {
+        if let Some(r) = jpeg_scaled(src, max_side) {
+            return Ok(r);
+        }
+    }
+    load_image(src, max_side).map(|i| {
+        let d = (i.width(), i.height());
+        (i, d)
+    })
+}
+
+/// JPEG verkleinert dekodieren (DCT-Skalierung), EXIF-Drehung inklusive. None = anderer Weg nötig.
+fn jpeg_scaled(src: &Path, max_side: u32) -> Option<(image::DynamicImage, (u32, u32))> {
+    let f = std::fs::File::open(src).ok()?;
+    let mut d = jpeg_decoder::Decoder::new(std::io::BufReader::with_capacity(256 * 1024, f));
+    d.read_info().ok()?;
+    let info = d.info()?;
+    let (w, h) = (info.width as u32, info.height as u32);
+    let long = w.max(h).max(1);
+    let (sw, sh) = if long > max_side {
+        let k = max_side as f32 / long as f32;
+        d.scale(((w as f32 * k).ceil() as u16).max(1), ((h as f32 * k).ceil() as u16).max(1)).ok()?
+    } else {
+        (w as u16, h as u16)
+    };
+    let px = d.decode().ok()?;
+    let (sw, sh) = (sw as u32, sh as u32);
+    let mut img = match d.info()?.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => image::DynamicImage::ImageRgb8(image::RgbImage::from_raw(sw, sh, px)?),
+        jpeg_decoder::PixelFormat::L8 => image::DynamicImage::ImageLuma8(image::GrayImage::from_raw(sw, sh, px)?),
+        _ => return None,
+    };
+    if let Some(o) = d.exif_data().and_then(image::metadata::Orientation::from_exif_chunk) {
+        img.apply_orientation(o);
+    }
+    // gedreht? Dann auch die Originalmaße tauschen
+    let orig = if (img.width() >= img.height()) == (w >= h) { (w, h) } else { (h, w) };
+    Some((img, orig))
+}
+
 /// Bild laden; SVG wird gerendert (längste Seite höchstens `svg_px`), ICO liefert das größte Bild.
 /// Was das image-Paket nicht kennt (HEIC, AVIF, PDF …), liest Windows bzw. ffmpeg.
 pub fn load_image(src: &Path, svg_px: u32) -> Result<image::DynamicImage, String> {
@@ -371,12 +430,7 @@ pub fn load_image(src: &Path, svg_px: u32) -> Result<image::DynamicImage, String
         let _ = std::fs::remove_file(&tmp);
         return r;
     }
-    let direct = image::ImageReader::open(src)
-        .map_err(|e| e.to_string())?
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| format!("Bild kann nicht gelesen werden: {e}"));
+    let direct = decode_oriented(src);
     if direct.is_ok() {
         return direct;
     }
