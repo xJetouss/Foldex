@@ -943,3 +943,65 @@ Schnell	Fast
 Am Anfang einblenden	Fade in at start
 Am Ende ausblenden	Fade out at end
 Sanft einblenden	Fade in
+Ton, Tempo und Ausgabe	Sound, speed and output
+Text, Übergänge und Clips	Text, transitions and clips
+Effekte	Effects
+Lautheit angleichen	Normalize loudness
+Leise und laute Stellen auf eine gleichmäßige Lautstärke bringen (wie bei Streaming-Diensten)	Even out quiet and loud parts (like streaming services do)
+Bass	Bass
+Spiegeln	Mirror
+Kopfüber	Upside down
+Waagerecht spiegeln	Flip horizontally
+Senkrecht spiegeln	Flip vertically
+Seitenverhältnis: auf die Mitte zuschneiden	Aspect ratio: crop to the center
+Kein Filter	No filter
+Schwarzweiß	Black & white
+Warm	Warm
+Kalt	Cool
+Lebendig	Vivid
+Verblasst	Faded
+9:16 (Hochformat)	9:16 (portrait)
+1:1 (Quadrat)	1:1 (square)
+Helligkeit	Brightness
+Kontrast	Contrast
+Sättigung	Saturation
+Vignette	Vignette
+Ränder abdunkeln	Darken the edges
+Entrauschen	Denoise
+Bildrauschen verringern (z. B. bei Aufnahmen im Dunkeln)	Reduce image noise (e.g. footage shot in the dark)
+Stabilisieren	Stabilize
+Verwackeln ausgleichen	Smooth out camera shake
+Video rückwärts abspielen (für kurze Clips gedacht, braucht viel Arbeitsspeicher)	Play the video backwards (meant for short clips, needs a lot of memory)
+Bildrate: Original	Frame rate: original
+Kleine Datei	Small file
+Gute Qualität	Good quality
+Beste Qualität	Best quality
+Qualität beim Neu-Kodieren: kleinere Datei oder bessere Bildqualität	Quality when re-encoding: smaller file or better picture
+Standbild	Still image
+Aktuelles Bild als PNG neben dem Video speichern	Save the current frame as a PNG next to the video
+Ziehen: Video größer oder kleiner · Doppelklick: automatisch	Drag: make the video bigger or smaller · Double-click: automatic
+Aussehen: Theme, Farbe, Schrift, Position, Animation	Look: theme, color, font, position, animation
+Position	Position
+Animation	Animation
+Kontur	Outline
+Box	Box
+Schatten	Shadow
+Schlicht	Plain
+Riesig	Huge
+Farbe der Box	Box color
+Untertitel	Subtitles
+Kino	Cinema
+Titel	Title
+Neon	Neon
+Notiz	Note
+Warnung	Warning
+Retro	Retro
+Fett	Bold
+Handschrift	Handwriting
+Schreibmaschine	Typewriter
+Vorherige Datei	Previous file
+Nächste Datei	Next file
+Wiedergabe	Playback
+Dateien antippen, um sie auszuwählen	Tap files to select them
+Anhängen	Attach
+Dieser Ordner ist leer	This folder is empty

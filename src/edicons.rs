@@ -208,8 +208,19 @@ pub fn draw(p: &Painter, r: Rect, e: E, col: Color32) {
                 }
             }
         }
-        E::Undo => arc(0.52, 0.56, 0.28, 10.0, 200.0, true),
-        E::Redo => arc(0.48, 0.56, 0.28, 170.0, -20.0, true),
+        E::Undo => {
+            // Pfeil nach links, der unten im Bogen zurückläuft
+            line(&[(0.34, 0.2), (0.14, 0.38), (0.34, 0.56)]);
+            seg((0.14, 0.38), (0.6, 0.38));
+            arc(0.6, 0.6, 0.22, -90.0, 90.0, false);
+            seg((0.6, 0.82), (0.36, 0.82));
+        }
+        E::Redo => {
+            line(&[(0.66, 0.2), (0.86, 0.38), (0.66, 0.56)]);
+            seg((0.86, 0.38), (0.4, 0.38));
+            arc(0.4, 0.6, 0.22, 270.0, 90.0, false);
+            seg((0.4, 0.82), (0.64, 0.82));
+        }
         E::ZoomIn => magnifier(&|| {
             seg((0.3, 0.42), (0.54, 0.42));
             seg((0.42, 0.3), (0.42, 0.54));
@@ -245,29 +256,36 @@ pub fn draw(p: &Painter, r: Rect, e: E, col: Color32) {
             seg((0.76, 0.24), (0.24, 0.76));
         }
         E::RotL => {
-            rr(0.34, 0.42, 0.74, 0.86, 0.04);
-            arc(0.38, 0.4, 0.26, 0.0, -150.0, true);
+            // Kreispfeil gegen den Uhrzeigersinn um ein kleines Bild
+            arc(0.5, 0.52, 0.36, 100.0, -150.0, true);
+            rr(0.38, 0.4, 0.62, 0.64, 0.03);
         }
         E::RotR => {
-            rr(0.26, 0.42, 0.66, 0.86, 0.04);
-            arc(0.62, 0.4, 0.26, 180.0, 330.0, true);
+            arc(0.5, 0.52, 0.36, 80.0, 330.0, true);
+            rr(0.38, 0.4, 0.62, 0.64, 0.03);
         }
         E::FlipH => {
-            closed(&[(0.42, 0.22), (0.42, 0.78), (0.1, 0.78)]);
-            fill(&[(0.58, 0.22), (0.58, 0.78), (0.9, 0.78)]);
+            // gestrichelte Spiegelachse, Pfeile nach links und rechts
             for k in 0..4 {
                 let y = 0.1 + k as f32 * 0.22;
                 p.line_segment([pt(0.5, y), pt(0.5, y + 0.12)], thin);
             }
+            seg((0.38, 0.5), (0.1, 0.5));
+            line(&[(0.24, 0.36), (0.1, 0.5), (0.24, 0.64)]);
+            seg((0.62, 0.5), (0.9, 0.5));
+            line(&[(0.76, 0.36), (0.9, 0.5), (0.76, 0.64)]);
         }
         E::FlipV => {
-            closed(&[(0.22, 0.42), (0.78, 0.42), (0.78, 0.1)]);
-            fill(&[(0.22, 0.58), (0.78, 0.58), (0.78, 0.9)]);
             for k in 0..4 {
                 let x = 0.1 + k as f32 * 0.22;
                 p.line_segment([pt(x, 0.5), pt(x + 0.12, 0.5)], thin);
             }
+            seg((0.5, 0.38), (0.5, 0.1));
+            line(&[(0.36, 0.24), (0.5, 0.1), (0.64, 0.24)]);
+            seg((0.5, 0.62), (0.5, 0.9));
+            line(&[(0.36, 0.76), (0.5, 0.9), (0.64, 0.76)]);
         }
+
         E::Swap => {
             seg((0.16, 0.34), (0.8, 0.34));
             line(&[(0.66, 0.2), (0.82, 0.34), (0.66, 0.48)]);
@@ -408,7 +426,36 @@ pub fn btn(ui: &mut Ui, th: &Theme, e: E, tip: &str, enabled: bool) -> Response 
     resp.on_hover_text(tip)
 }
 
+/// Umschalter mit Icon und Beschriftung im Stil von `labeled`: eingeschaltet mit Akzent-Rand und -Tönung
+pub fn toggle(ui: &mut Ui, th: &Theme, e: E, label: &str, tip: &str, on: &mut bool) -> Response {
+    let (label, tip) = (crate::i18n::tr(label), crate::i18n::tr(tip));
+    let font = egui::FontId::proportional(13.5);
+    let tw = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), th.text)).size().x;
+    let h = if cfg!(target_os = "android") { 36.0 } else { 30.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(tw + 44.0, h), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+    }
+    let bg = if *on { th.accent.gamma_multiply(0.18) } else if resp.hovered() { th.hover } else { th.field };
+    ui.painter().rect_filled(r, 6.0, bg);
+    ui.painter().rect_stroke(r, 6.0, Stroke::new(1.0, if *on { th.accent } else { th.line }));
+    let fg = if *on { th.accent } else { th.text };
+    draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0)), e, fg);
+    ui.painter().text(pos2(r.left() + 32.0, r.center().y), egui::Align2::LEFT_CENTER, label, font, if *on { th.text } else { th.text });
+    resp.on_hover_text(tip)
+}
+
+/// Pfeil der Auswahllisten: immer nach unten (egui dreht ihn sonst nach oben, wenn die Liste darüber aufgeht)
+pub fn combo_icon(ui: &Ui, rect: Rect, v: &egui::style::WidgetVisuals, _open: bool, _dir: egui::AboveOrBelow) {
+    let c = rect.center();
+    let k = rect.width().min(rect.height()) * 0.28;
+    let st = Stroke::new(1.5, v.fg_stroke.color);
+    ui.painter().line_segment([c + vec2(-k, -k * 0.5), c + vec2(0.0, k * 0.5)], st);
+    ui.painter().line_segment([c + vec2(0.0, k * 0.5), c + vec2(k, -k * 0.5)], st);
+}
+
 /// Icon mit Beschriftung; `primary` = gefüllter Akzent-Knopf (z. B. Speichern)
+
 pub fn labeled(ui: &mut Ui, th: &Theme, e: E, label: &str, tip: &str, enabled: bool, primary: bool) -> Response {
     let (label, tip) = (crate::i18n::tr(label), crate::i18n::tr(tip));
     let font = egui::FontId::proportional(13.5);

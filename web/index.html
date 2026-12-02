@@ -87,10 +87,53 @@ header.top .wrap { display: flex; align-items: center; gap: 10px; height: 64px; 
 .brand img { width: 28px; height: 28px; }
 .ver { font: 600 12px/1 Consolas, "Cascadia Code", ui-monospace, monospace; color: var(--sub); padding: 5px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); margin: 0 14px 0 -8px; white-space: nowrap; flex: none; }
 .brand { flex: none; }
-/* sanftes Einblenden beim Scrollen (nur mit JS und ohne „weniger Bewegung“) */
-.js-reveal .rv { opacity: 0; transform: translateY(18px); transition: opacity .6s cubic-bezier(.2,.7,.2,1), transform .6s cubic-bezier(.2,.7,.2,1); }
-.js-reveal .rv.in { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { .js-reveal .rv { opacity: 1; transform: none; transition: none; } }
+/* ── Bewegung (nur mit JS, nie bei „weniger Bewegung“) ── */
+/* Fortschritt im Kopf */
+.progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--blue); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); opacity: .85; pointer-events: none; }
+header.top { transition: background-color .3s ease; }
+header.top.scrolled { background: var(--menu); }
+/* Hero: Ebenen mit Tiefe – Licht hinten, Fenster in der Mitte, Chips davor */
+.hero .stage { position: relative; perspective: 1400px; }
+.hero .glow { position: absolute; inset: -18% -12% -10% -12%; z-index: -1; pointer-events: none;
+  background: radial-gradient(48% 42% at 62% 40%, rgba(79,142,255,.22), transparent 70%), radial-gradient(36% 30% at 30% 78%, rgba(127,176,255,.12), transparent 70%);
+  transform: translate3d(0, calc(var(--hp, 0) * 60px), 0); }
+.motion .hero .window { transform-origin: 50% 0; transform: rotateX(calc((1 - var(--land, 1)) * 16deg + var(--ty, 0) * 1deg)) rotateY(calc(var(--tx, 0) * 1deg)) scale(calc(.94 + var(--land, 1) * .06)) translateY(calc((1 - var(--land, 1)) * 26px)); will-change: transform; }
+.chip { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 600; color: var(--text);
+  background: var(--menu); box-shadow: 0 0 0 1px var(--line-2), 0 18px 40px -16px var(--shadow); white-space: nowrap; pointer-events: none; }
+.chip svg.i { width: 16px; height: 16px; color: var(--blue-2); }
+.chip code { font-size: 12.5px; padding: 0 5px; }
+.chip.c1 { left: -26px; bottom: 22%; }
+.chip.c2 { right: -18px; top: 18%; }
+.chip.c3 { right: 10%; bottom: -18px; }
+.motion .chip { transform: translate3d(calc(var(--tx, 0) * var(--d) * 1px), calc(var(--hp, 0) * var(--d) * -14px + var(--ty, 0) * var(--d) * 1px), 0); }
+.chip.c1 { --d: 6; } .chip.c2 { --d: 9; } .chip.c3 { --d: 4; }
+/* Überschriften: Zeilen steigen aus einer Maske */
+.motion .ln { display: block; overflow: hidden; padding-bottom: .16em; margin-bottom: -.16em; }
+.motion .ln > span { display: block; transform: translateY(105%); transition: transform .9s cubic-bezier(.16,1,.3,1); transition-delay: calc(var(--i, 0) * 90ms); }
+.motion .head.in .ln > span, .motion .final.in .ln > span { transform: none; }
+/* Absätze und Karten: ruhige Kaskade */
+.motion .rv { opacity: 0; transform: translateY(22px); transition: opacity .7s ease, transform .8s cubic-bezier(.16,1,.3,1); transition-delay: calc(var(--i, 0) * 70ms); }
+.motion .rv.in { opacity: 1; transform: none; }
+/* Bildschirmfotos: wischen auf statt einzublenden */
+.motion .wipe { clip-path: inset(0 0 100% 0 round 14px); transition: clip-path 1.1s cubic-bezier(.65,0,.35,1); }
+.motion .wipe img { transform: scale(1.06); transition: transform 1.4s cubic-bezier(.16,1,.3,1); }
+.motion .wipe.in { clip-path: inset(0 0 0 0 round 14px); }
+.motion .wipe.in img { transform: none; }
+/* Vergleich: Zeilen nacheinander, Häkchen springen auf (Höhepunkt) */
+.motion .compare tbody tr { opacity: 0; transform: translateX(-14px); transition: opacity .5s ease, transform .6s cubic-bezier(.16,1,.3,1); transition-delay: calc(var(--i, 0) * 110ms); }
+.motion .compare .y { display: table-cell; }
+.motion .compare .y > b { display: inline-block; transform: scale(0); transition: transform .45s cubic-bezier(.34,1.56,.64,1); transition-delay: calc(var(--i, 0) * 110ms + 180ms); }
+.motion .compare.in tbody tr { opacity: 1; transform: none; }
+.motion .compare.in .y > b { transform: none; }
+/* Abschluss: Licht folgt dem Zeiger, Hauptknopf neigt sich zu ihm */
+.final { position: relative; overflow: hidden; }
+.final .spot { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s ease;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(79,142,255,.16), transparent 60%); }
+.final:hover .spot { opacity: 1; }
+.final > *:not(.spot) { position: relative; }
+.motion .magnet { transition: transform .25s cubic-bezier(.2,.8,.2,1); transform: translate(var(--bx, 0), var(--by, 0)); }
+@media (max-width: 960px) { .chip.c1 { left: 8px; bottom: -16px; } .chip.c2 { right: 8px; top: -14px; } .chip.c3 { display: none; } }
+@media (max-width: 600px) { .chip { font-size: 12px; padding: 7px 10px; } }
 .ver:hover { color: var(--text); text-decoration: none; box-shadow: inset 0 0 0 1px var(--line-2); }
 nav.links { display: flex; gap: 4px; }
 nav.links a { color: var(--sub); font-size: 14px; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
@@ -509,9 +552,15 @@ footer a:hover { color: var(--text); }
         <div class="os-note" id="os-note" hidden></div>
         <div class="sub-links"><span lang="en">Free · no account · no admin rights</span><span lang="de">Kostenlos · ohne Konto · ohne Administratorrechte</span> · <span lang="en">Windows, Linux &amp; Android</span><span lang="de">Windows, Linux &amp; Android</span></div>
       </div>
-      <div class="window">
-        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Foldex</span></div>
-        <figure class="shot"><img src="img/explorer.webp" alt="Foldex: folder sorted by size, sidebar and preview" width="1440" height="900" fetchpriority="high"></figure>
+      <div class="stage">
+        <div class="glow" aria-hidden="true"></div>
+        <div class="window">
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Foldex</span></div>
+          <figure class="shot"><img src="img/explorer.webp" alt="Foldex: folder sorted by size, sidebar and preview" width="1440" height="900" fetchpriority="high"></figure>
+        </div>
+        <div class="chip c1" aria-hidden="true"><svg class="i"><use href="#i-search"/></svg><span lang="en">invoice 2026</span><span lang="de">rechnung 2026</span></div>
+        <div class="chip c2" aria-hidden="true"><code>.heic</code><svg class="i"><use href="#i-right"/></svg><code>.jpg</code></div>
+        <div class="chip c3" aria-hidden="true"><span lang="en">Space · Quick Look</span><span lang="de">Leertaste · Schnellansicht</span></div>
       </div>
     </div>
   </div>
@@ -1147,16 +1196,90 @@ footer a:hover { color: var(--text); }
     })
     .catch(() => {});
 
-  // ruhiges Einblenden der Abschnitte beim Scrollen
-  if (!reduced && 'IntersectionObserver' in window) {
-    const els = $$('section .head, .card, .platform, .faq details, .contact, figure.shot');
-    root.classList.add('js-reveal');
-    els.forEach(el => el.classList.add('rv'));
-    const io = new IntersectionObserver(es => es.forEach(e => {
-      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-    }), { rootMargin: '0px 0px -8% 0px' });
-    els.forEach(el => io.observe(el));
+  // ── Bewegung beim Scrollen (alles aus bei „weniger Bewegung“) ──
+  {
+    const header = $('header.top');
+    const bar = document.createElement('div'); bar.className = 'progress'; header.append(bar);
+    const hero = $('.hero'), stage = $('.hero .stage');
+    const fine = matchMedia('(pointer: fine)').matches;
+    let tx = 0, ty = 0, ttx = 0, tty = 0, raf = 0;
+    const frame = () => {
+      raf = 0;
+      const y = scrollY, max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+      bar.style.setProperty('--p', (y / max).toFixed(4));
+      header.classList.toggle('scrolled', y > 12);
+      if (!reduced && stage) {
+        const h = hero.offsetHeight || 1;
+        const hp = Math.min(1, Math.max(0, y / h));
+        // Fenster „landet“: bis 35 % des Hero-Scrolls von schräg zu flach
+        const land = Math.min(1, 0.25 + hp / 0.35 * 0.75);
+        stage.style.setProperty('--hp', hp.toFixed(3));
+        stage.style.setProperty('--land', (1 - Math.pow(1 - land, 3)).toFixed(3));
+        tx += (ttx - tx) * 0.12; ty += (tty - ty) * 0.12;
+        stage.style.setProperty('--tx', tx.toFixed(3)); stage.style.setProperty('--ty', ty.toFixed(3));
+        if (Math.abs(ttx - tx) > 0.01 || Math.abs(tty - ty) > 0.01) raf = requestAnimationFrame(frame);
+      }
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+    addEventListener('scroll', kick, { passive: true });
+    addEventListener('resize', kick);
+    if (!reduced && fine && stage) {
+      hero.addEventListener('pointermove', e => {
+        const r = stage.getBoundingClientRect();
+        ttx = ((e.clientX - r.left) / r.width - .5) * 6; tty = -((e.clientY - r.top) / r.height - .5) * 4; kick();
+      });
+      hero.addEventListener('pointerleave', () => { ttx = 0; tty = 0; kick(); });
+    }
+    frame();
+
+    if (!reduced && 'IntersectionObserver' in window) {
+      root.classList.add('motion');
+      // Überschriften in Zeilen zerlegen (an den <br>)
+      $$('.head h2, .final h2').forEach(h => {
+        const parts = h.innerHTML.split(/<br\s*\/?>/i);
+        h.innerHTML = parts.map((p, i) => `<span class="ln"><span style="--i:${i}">${p}</span></span>`).join('');
+      });
+      const watch = (els, opts) => {
+        const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), opts || { rootMargin: '0px 0px -10% 0px' });
+        els.forEach(el => io.observe(el));
+      };
+      watch($$('.head, .final'));
+      // Kaskade: Absätze der Köpfe, Karten, Fakten, Plattformen
+      $$('.head p, .mode, .fact, .platform, .faq details, .contact, .syntax > span, .skill, .card').forEach(el => {
+        const sib = [...el.parentElement.children].filter(x => x.matches(el.tagName.toLowerCase() + (el.className ? '.' + el.classList[0] : '')));
+        el.style.setProperty('--i', Math.min(6, sib.indexOf(el)));
+        el.classList.add('rv');
+      });
+      watch($$('.rv'));
+      // Bildschirmfotos außerhalb des Hero wischen auf
+      $$('figure.shot').filter(f => !f.closest('.hero')).forEach(f => f.classList.add('wipe'));
+      watch($$('.wipe'), { rootMargin: '0px 0px -15% 0px' });
+      // Vergleich: Zeilen nacheinander
+      const cmp = $('.compare');
+      if (cmp) {
+        $$('tbody tr', cmp).forEach((tr, i) => tr.style.setProperty('--i', i));
+        $$('.y', cmp).forEach(td => { td.innerHTML = `<b>${td.innerHTML}</b>`; });
+        watch([cmp], { rootMargin: '0px 0px -20% 0px' });
+      }
+      // Abschluss: Licht folgt dem Zeiger, Hauptknopf zieht leicht zum Zeiger
+      const fin = $('.final');
+      if (fin && fine) {
+        const spot = document.createElement('div'); spot.className = 'spot'; spot.setAttribute('aria-hidden', 'true'); fin.prepend(spot);
+        const btn = $('.final .btn'); if (btn) btn.classList.add('magnet');
+        fin.addEventListener('pointermove', e => {
+          const r = fin.getBoundingClientRect();
+          fin.style.setProperty('--mx', (e.clientX - r.left) + 'px'); fin.style.setProperty('--my', (e.clientY - r.top) + 'px');
+          if (btn) {
+            const b = btn.getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
+            const near = Math.hypot(dx, dy) < 160;
+            btn.style.setProperty('--bx', near ? (dx * .18).toFixed(1) + 'px' : '0px'); btn.style.setProperty('--by', near ? (dy * .25).toFixed(1) + 'px' : '0px');
+          }
+        });
+        fin.addEventListener('pointerleave', () => { if (btn) { btn.style.setProperty('--bx', '0px'); btn.style.setProperty('--by', '0px'); } });
+      }
+    }
   }
+
 
   applyTheme();
   applyLang();

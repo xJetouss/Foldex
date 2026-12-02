@@ -973,7 +973,7 @@ impl Preview {
                                 if ui.button("+").on_hover_text(crate::i18n::tr("Vergrößern (Mausrad)")).clicked() {
                                     zoom_req = Some(1.25);
                                 }
-                                ui.label(egui::RichText::new(self.img_zoom.map_or_else(|| "Eingepasst".to_string(), |z| format!("{:.0} %", z * 100.0))).size(12.0).color(th.sub));
+                                ui.label(egui::RichText::new(self.img_zoom.map_or_else(|| crate::i18n::tr("Eingepasst").to_string(), |z| format!("{:.0} %", z * 100.0))).size(12.0).color(th.sub));
                                 if ui.add_enabled(self.img_zoom.is_some(), egui::Button::new("−")).on_hover_text(crate::i18n::tr("Verkleinern (Mausrad)")).clicked() {
                                     zoom_req = Some(0.8);
                                 }
@@ -1150,16 +1150,23 @@ impl Preview {
             let r = Rect::from_center_size(pos2(x, y), vec2(d, d));
             let resp = ui.interact(r, ui.id().with(("pv_nav", dir)), egui::Sense::click());
             let hot = resp.hovered();
-            let bg = if hot { th.accent } else { Color32::from_black_alpha(140) };
+            let down = resp.is_pointer_button_down_on();
+            // wie die übrigen Knöpfe: Fläche und Rand aus dem Theme, leichter Schatten, beim Zeigen hervorgehoben
+            let rad = crate::ui::rad(10.0);
             let painter = ui.painter();
-            painter.circle_filled(r.center(), d / 2.0, bg);
-            painter.circle_stroke(r.center(), d / 2.0, Stroke::new(1.0, Color32::from_white_alpha(40)));
-            // Chevron
-            let c = r.center();
-            let s = d * 0.16;
-            let pts = if dir < 0 { [pos2(c.x + s * 0.6, c.y - s * 1.3), pos2(c.x - s * 0.7, c.y), pos2(c.x + s * 0.6, c.y + s * 1.3)] } else { [pos2(c.x - s * 0.6, c.y - s * 1.3), pos2(c.x + s * 0.7, c.y), pos2(c.x - s * 0.6, c.y + s * 1.3)] };
-            painter.line_segment([pts[0], pts[1]], Stroke::new(2.2, Color32::WHITE));
-            painter.line_segment([pts[1], pts[2]], Stroke::new(2.2, Color32::WHITE));
+            painter.rect_filled(r.translate(vec2(0.0, 2.0)).expand(1.0), rad, Color32::from_black_alpha(if th.dark { 90 } else { 40 }));
+            painter.rect_filled(r, rad, th.panel);
+            if hot || down {
+                painter.rect_filled(r, rad, if down { th.press } else { th.hover });
+            }
+            painter.rect_stroke(r, rad, Stroke::new(1.0, if hot { th.accent } else { th.line }));
+            // schlanker Winkel in Textfarbe (beim Zeigen in Akzentfarbe)
+            let (c, k) = (r.center(), d * 0.14);
+            let sx = if dir < 0 { 1.0 } else { -1.0 };
+            let st = Stroke::new(1.8, if hot { th.accent } else { th.text });
+            painter.line_segment([c + vec2(sx * k * 0.6, -k * 1.2), c + vec2(-sx * k * 0.6, 0.0)], st);
+            painter.line_segment([c + vec2(-sx * k * 0.6, 0.0), c + vec2(sx * k * 0.6, k * 1.2)], st);
+
             let tip = if dir < 0 { crate::i18n::tr("Vorherige Datei") } else { crate::i18n::tr("Nächste Datei") };
             if resp.on_hover_text(tip).clicked() {
                 go = dir;

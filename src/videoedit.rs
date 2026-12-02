@@ -22,7 +22,10 @@ use std::{
     time::Duration,
 };
 
-const FORMATS: &[(&str, &str)] = &[("mp4", "MP4 (H.264)"), ("mkv", "MKV (H.264)"), ("mov", "MOV (H.264)"), ("webm", "WebM (VP9)")];
+/// Qualitätsstufen beim Neu-Kodieren
+const QUALITY: [&str; 3] = ["Kleine Datei", "Gute Qualität", "Beste Qualität"];
+const FORMATS: &[(&str, &str)] =
+ &[("mp4", "MP4 (H.264)"), ("mkv", "MKV (H.264)"), ("mov", "MOV (H.264)"), ("webm", "WebM (VP9)")];
 const HEIGHTS: &[(u32, &str)] = &[(0, "Original"), (2160, "2160p"), (1440, "1440p"), (1080, "1080p"), (720, "720p"), (480, "480p"), (360, "360p")];
 /// Vorschaubilder der Zeitleiste
 const THUMBS: usize = 24;
@@ -59,6 +62,24 @@ struct State {
     crop: u8,
     /// Lautheit angleichen (EBU R128)
     loudnorm: bool,
+    /// Schärfen 0 … 1
+    sharpen: f32,
+    /// Weichzeichnen 0 … 1
+    blur: f32,
+    vignette: bool,
+    denoise: bool,
+    /// Verwackeln ausgleichen
+    deshake: bool,
+    /// rückwärts abspielen (Bild und Ton)
+    reverse: bool,
+    /// Ton als Mono
+    mono: bool,
+    /// Bass anheben (dB, 0 = aus)
+    bass: f32,
+    /// Bildrate des Ergebnisses (0 = wie das Video)
+    fps: u32,
+    /// Qualität: 0 kleine Datei, 1 gut, 2 beste
+    quality: u8,
 }
 
 /// Text im Video
@@ -221,7 +242,23 @@ impl State {
     }
     /// Bild- oder Tonänderungen ohne eigenen Graph (Spiegeln, Filter, Farbe, Zuschnitt, Lautheit)
     fn look(&self) -> bool {
-        self.flip_h || self.flip_v || self.filter != 0 || self.bright != 0.0 || self.contrast != 0.0 || self.sat != 0.0 || self.crop != 0 || self.loudnorm
+        self.flip_h
+            || self.flip_v
+            || self.filter != 0
+            || self.bright != 0.0
+            || self.contrast != 0.0
+            || self.sat != 0.0
+            || self.crop != 0
+            || self.loudnorm
+            || self.sharpen > 0.0
+            || self.blur > 0.0
+            || self.vignette
+            || self.denoise
+            || self.deshake
+            || self.reverse
+            || self.mono
+            || self.bass > 0.0
+            || self.fps != 0
     }
     /// Startzustand: ganzes Video, nichts geändert
     fn whole(len: f64) -> State {
@@ -244,6 +281,16 @@ impl State {
             sat: 0.0,
             crop: 0,
             loudnorm: false,
+            sharpen: 0.0,
+            blur: 0.0,
+            vignette: false,
+            denoise: false,
+            deshake: false,
+            reverse: false,
+            mono: false,
+            bass: 0.0,
+            fps: 0,
+            quality: 1,
         }
     }
     /// Texte, Blenden oder angehängte Clips: eigener Filter-Graph
@@ -578,7 +625,7 @@ impl VideoEditor {
         // Video – Höhe lässt sich an der Trennlinie darunter ziehen (Doppelklick = automatisch)
         let phone = rect.width() < 600.0;
         let avail_h = ui.available_height();
-        let auto_h = if phone { (avail_h * 0.34).max(140.0) } else { (avail_h - 210.0).max(120.0) };
+        let auto_h = if phone { (avail_h * 0.34).max(140.0) } else { (avail_h * 0.58).max(160.0) };
         let video_h = self.video_h.unwrap_or(auto_h).clamp(100.0, (avail_h - 160.0).max(100.0));
         let (vr, _) = ui.allocate_exact_size(vec2(ui.available_width(), video_h), egui::Sense::hover());
         let a = self.player.aspect();
@@ -708,18 +755,31 @@ impl VideoEditor {
                 ui.checkbox(&mut st.mute, crate::i18n::tr("Stumm"));
                 ui.add_enabled(!st.mute, egui::Slider::new(&mut st.gain_db, -30.0..=20.0).suffix(" dB").text(crate::i18n::tr("Lautstärke")));
                 ui.add_enabled(!st.mute, egui::Checkbox::new(&mut st.loudnorm, crate::i18n::tr("Lautheit angleichen"))).on_hover_text(crate::i18n::tr("Leise und laute Stellen auf eine gleichmäßige Lautstärke bringen (wie bei Streaming-Diensten)"));
+                ui.add_enabled(!st.mute, egui::Checkbox::new(&mut st.mono, crate::i18n::tr("Mono")));
+                ui.add_enabled(!st.mute, egui::Slider::new(&mut st.bass, 0.0..=12.0).suffix(" dB").fixed_decimals(0).text(crate::i18n::tr("Bass")));
             });
             ui.add(egui::Slider::new(&mut st.speed, 0.25..=4.0).logarithmic(true).suffix("×").fixed_decimals(2).text(crate::i18n::tr("Tempo")));
-            egui::ComboBox::from_id_salt("vid_h").selected_text(HEIGHTS.iter().find(|h| h.0 == st.height).map_or("", |h| h.1)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("vid_h").icon(edicons::combo_icon).selected_text(HEIGHTS.iter().find(|h| h.0 == st.height).map_or("", |h| h.1)).show_ui(ui, |ui| {
                 for (hh, n) in HEIGHTS.iter().filter(|h| h.0 == 0 || h.0 <= self.info.height.max(self.info.width)) {
                     ui.selectable_value(&mut st.height, *hh, *n);
                 }
             });
-            egui::ComboBox::from_id_salt("vid_fmt").selected_text(FORMATS.iter().find(|f| f.0 == self.format).map_or("", |f| f.1)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("vid_fmt").icon(edicons::combo_icon).selected_text(FORMATS.iter().find(|f| f.0 == self.format).map_or("", |f| f.1)).show_ui(ui, |ui| {
                 for (e, n) in FORMATS.iter().filter(|f| crate::convert::target_encodable(f.0)) {
                     ui.selectable_value(&mut self.format, e.to_string(), *n);
                 }
             });
+            egui::ComboBox::from_id_salt("vid_fps").icon(edicons::combo_icon).selected_text(if st.fps == 0 { crate::i18n::tr("Bildrate: Original").to_string() } else { format!("{} fps", st.fps) }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut st.fps, 0, crate::i18n::tr("Bildrate: Original"));
+                for f in [24, 25, 30, 50, 60] {
+                    ui.selectable_value(&mut st.fps, f, format!("{f} fps"));
+                }
+            });
+            egui::ComboBox::from_id_salt("vid_q").icon(edicons::combo_icon).selected_text(crate::i18n::tr(QUALITY[st.quality.min(2) as usize])).show_ui(ui, |ui| {
+                for (i, q) in QUALITY.iter().enumerate() {
+                    ui.selectable_value(&mut st.quality, i as u8, crate::i18n::tr(q));
+                }
+            }).response.on_hover_text(crate::i18n::tr("Qualität beim Neu-Kodieren: kleinere Datei oder bessere Bildqualität"));
             let copy = st.copyable() && FORMATS.iter().any(|f| f.0 == crate::convert::ext_of(&self.path)) && self.format == crate::convert::ext_of(&self.path);
             ui.add_enabled(copy, egui::Checkbox::new(&mut self.fast, "Schnell"))
                 .on_hover_text(crate::i18n::tr("Ohne Neukodierung – in Sekunden fertig. Geschnitten wird am Schlüsselbild vor dem Anfang: Je nach Video beginnt das Ergebnis etwas (bis einige Sekunden) früher. Nur bei einem Abschnitt ohne weitere Änderungen."));
@@ -729,14 +789,14 @@ impl VideoEditor {
         section(ui, "Bild");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            ui.toggle_value(&mut st.flip_h, crate::i18n::tr("⇆ Spiegeln")).on_hover_text(crate::i18n::tr("Waagerecht spiegeln"));
-            ui.toggle_value(&mut st.flip_v, crate::i18n::tr("⇅ Kopfüber")).on_hover_text(crate::i18n::tr("Senkrecht spiegeln"));
-            egui::ComboBox::from_id_salt("vid_crop").selected_text(crate::i18n::tr(CROPS.get(st.crop as usize).map_or("Original", |c| c.0))).show_ui(ui, |ui| {
+            edicons::toggle(ui, th, E::FlipH, "Spiegeln", "Waagerecht spiegeln", &mut st.flip_h);
+            edicons::toggle(ui, th, E::FlipV, "Kopfüber", "Senkrecht spiegeln", &mut st.flip_v);
+            egui::ComboBox::from_id_salt("vid_crop").icon(edicons::combo_icon).selected_text(crate::i18n::tr(CROPS.get(st.crop as usize).map_or("Original", |c| c.0))).show_ui(ui, |ui| {
                 for (i, (n, _)) in CROPS.iter().enumerate() {
                     ui.selectable_value(&mut st.crop, i as u8, crate::i18n::tr(n));
                 }
             }).response.on_hover_text(crate::i18n::tr("Seitenverhältnis: auf die Mitte zuschneiden"));
-            egui::ComboBox::from_id_salt("vid_filter").selected_text(crate::i18n::tr(FILTERS.get(st.filter as usize).map_or("Kein Filter", |f| f.0))).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("vid_filter").icon(edicons::combo_icon).selected_text(crate::i18n::tr(FILTERS.get(st.filter as usize).map_or("Kein Filter", |f| f.0))).show_ui(ui, |ui| {
                 for (i, (n, _, _)) in FILTERS.iter().enumerate() {
                     ui.selectable_value(&mut st.filter, i as u8, crate::i18n::tr(n));
                 }
@@ -752,6 +812,21 @@ impl VideoEditor {
                 st.contrast = 0.0;
                 st.sat = 0.0;
             }
+        });
+        ui.add_space(6.0);
+        // Effekte
+        section(ui, "Effekte");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+            edicons::toggle(ui, th, E::Focus, "Vignette", "Ränder abdunkeln", &mut st.vignette);
+            edicons::toggle(ui, th, E::Wand, "Entrauschen", "Bildrauschen verringern (z. B. bei Aufnahmen im Dunkeln)", &mut st.denoise);
+            edicons::toggle(ui, th, E::Move, "Stabilisieren", "Verwackeln ausgleichen", &mut st.deshake);
+            edicons::toggle(ui, th, E::Undo, "Rückwärts", "Video rückwärts abspielen (für kurze Clips gedacht, braucht viel Arbeitsspeicher)", &mut st.reverse);
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            ui.add(egui::Slider::new(&mut st.sharpen, 0.0..=1.0).fixed_decimals(2).text(crate::i18n::tr("Schärfen")));
+            ui.add(egui::Slider::new(&mut st.blur, 0.0..=1.0).fixed_decimals(2).text(crate::i18n::tr("Weichzeichnen")));
         });
         ui.add_space(8.0);
         // Texte, Blenden, Clips
@@ -868,7 +943,7 @@ impl VideoEditor {
                         });
                         ui.end_row();
                         ui.label(crate::i18n::tr("Schrift"));
-                        egui::ComboBox::from_id_salt(("vt_font", k)).selected_text(VFONTS.get(t.font as usize).map_or("Standard", |f| f.0)).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt(("vt_font", k)).icon(edicons::combo_icon).selected_text(VFONTS.get(t.font as usize).map_or("Standard", |f| f.0)).show_ui(ui, |ui| {
                             for (i, (n, _)) in VFONTS.iter().enumerate() {
                                 ui.selectable_value(&mut t.font, i as u8, *n);
                             }
@@ -876,7 +951,7 @@ impl VideoEditor {
                         ui.end_row();
                         for (label, id, opts, v) in [("Position", "p", &TEXT_POS[..], &mut t.pos), ("Größe", "s", &TEXT_SIZE[..], &mut t.size), ("Animation", "a", &TEXT_ANIM[..], &mut t.anim)] {
                             ui.label(crate::i18n::tr(label));
-                            egui::ComboBox::from_id_salt(("vt", k, id)).selected_text(crate::i18n::tr(opts[(*v as usize).min(opts.len() - 1)])).show_ui(ui, |ui| {
+                            egui::ComboBox::from_id_salt(("vt", k, id)).icon(edicons::combo_icon).selected_text(crate::i18n::tr(opts[(*v as usize).min(opts.len() - 1)])).show_ui(ui, |ui| {
                                 for (i, o) in opts.iter().enumerate() {
                                     ui.selectable_value(v, i as u8, crate::i18n::tr(o));
                                 }
@@ -1147,6 +1222,7 @@ impl VideoEditor {
         let same_container = ext == crate::convert::ext_of(&self.path);
         let tmp = if overwrite { dst.with_extension(format!("foldex-tmp.{ext}")) } else { dst.clone() };
         let src = self.path.clone();
+        let q = self.st.quality.min(2) as usize;
         let mut args: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "error".into(), "-y".into(), "-nostats".into(), "-progress".into(), "pipe:1".into()];
         let out_len = self.st.total() / self.st.speed as f64 + self.st.clips.iter().map(|c| c.dur).sum::<f64>();
         let mut text_pngs: Vec<PathBuf> = Vec::new();
@@ -1186,13 +1262,13 @@ impl VideoEditor {
             let audio = audio_out;
             match ext.as_str() {
                 "webm" => {
-                    args.extend(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "32"].map(String::from));
+                    args.extend(["-c:v".to_string(), "libvpx-vp9".into(), "-deadline".into(), "realtime".into(), "-cpu-used".into(), "8".into(), "-row-mt".into(), "1".into(), "-b:v".into(), "0".into(), "-crf".into(), ["38", "32", "26"][q].into()]);
                     if audio {
                         args.extend(["-c:a", "libopus", "-b:a", "128k"].map(String::from));
                     }
                 }
                 _ => {
-                    args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"].map(String::from));
+                    args.extend(["-c:v".to_string(), "libx264".into(), "-preset".into(), if q == 2 { "medium" } else { "veryfast" }.into(), "-crf".into(), ["26", "20", "16"][q].into(), "-pix_fmt".into(), "yuv420p".into()]);
                     if audio {
                         args.extend(["-c:a", "aac", "-b:a", "160k"].map(String::from));
                     }
@@ -1213,13 +1289,13 @@ impl VideoEditor {
             }
             match ext.as_str() {
                 "webm" => {
-                    args.extend(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "32"].map(String::from));
+                    args.extend(["-c:v".to_string(), "libvpx-vp9".into(), "-deadline".into(), "realtime".into(), "-cpu-used".into(), "8".into(), "-row-mt".into(), "1".into(), "-b:v".into(), "0".into(), "-crf".into(), ["38", "32", "26"][q].into()]);
                     if audio {
                         args.extend(["-c:a", "libopus", "-b:a", "128k"].map(String::from));
                     }
                 }
                 _ => {
-                    args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"].map(String::from));
+                    args.extend(["-c:v".to_string(), "libx264".into(), "-preset".into(), if q == 2 { "medium" } else { "veryfast" }.into(), "-crf".into(), ["26", "20", "16"][q].into(), "-pix_fmt".into(), "yuv420p".into()]);
                     if audio {
                         args.extend(["-c:a", "aac", "-b:a", "160k"].map(String::from));
                     }
@@ -1297,6 +1373,12 @@ fn filter_graph(st: &State, audio: bool) -> String {
     f.push_str(&format!("concat=n={}:v=1:a={}", st.segs.len().max(1), u8::from(audio)));
     f.push_str(if audio { "[cv][ca];" } else { "[cv];" });
     let mut v: Vec<String> = Vec::new();
+    if st.reverse {
+        v.push("reverse".into());
+    }
+    if st.deshake {
+        v.push("deshake".into());
+    }
     if (st.speed - 1.0).abs() > 0.001 {
         v.push(format!("setpts=PTS/{:.4}", st.speed));
     }
@@ -1321,6 +1403,21 @@ fn filter_graph(st: &State, audio: bool) -> String {
     if st.bright != 0.0 || st.contrast != 0.0 || st.sat != 0.0 {
         v.push(format!("eq=brightness={:.3}:contrast={:.3}:saturation={:.3}", st.bright * 0.3, 1.0 + st.contrast * 0.6, (1.0 + st.sat).max(0.0)));
     }
+    if st.denoise {
+        v.push("hqdn3d".into());
+    }
+    if st.sharpen > 0.0 {
+        v.push(format!("unsharp=5:5:{:.2}:5:5:0", st.sharpen * 1.5));
+    }
+    if st.blur > 0.0 {
+        v.push(format!("boxblur={:.0}:1", 1.0 + st.blur * 9.0));
+    }
+    if st.vignette {
+        v.push("vignette=PI/5".into());
+    }
+    if st.fps > 0 {
+        v.push(format!("fps={}", st.fps));
+    }
     if st.height > 0 {
         v.push(format!("scale=-2:{}", st.height));
     }
@@ -1330,11 +1427,20 @@ fn filter_graph(st: &State, audio: bool) -> String {
     f.push_str(&format!("[cv]{}[vout]", v.join(",")));
     if audio {
         let mut a: Vec<String> = Vec::new();
+        if st.reverse {
+            a.push("areverse".into());
+        }
         if (st.speed - 1.0).abs() > 0.001 {
             a.push(media::atempo(st.speed));
         }
         if st.gain_db != 0.0 {
             a.push(format!("volume={:.2}dB", st.gain_db));
+        }
+        if st.bass > 0.0 {
+            a.push(format!("bass=g={:.1}", st.bass));
+        }
+        if st.mono {
+            a.push("aformat=channel_layouts=mono".into());
         }
         if st.loudnorm {
             a.push("loudnorm=I=-16:TP=-1.5:LRA=11".into());

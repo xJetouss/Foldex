@@ -314,6 +314,30 @@ fn primary_button(th: &Theme, text: &str) -> egui::Button<'static> {
         .min_size(vec2(96.0, 30.0))
 }
 
+/// Ersatzschriften für Symbole (Pfeile, Häkchen, Punkte, Warnzeichen …), die die Textschrift nicht hat –
+/// sonst erscheinen sie als Kästchen. Hinten angehängt: greifen nur für fehlende Zeichen.
+fn add_symbol_fonts(f: &mut egui::FontDefinitions) {
+    const SYMBOLS: [&str; 7] = [
+        r"C:\Windows\Fonts\seguisym.ttf",
+        "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+        "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf",
+        "/system/fonts/NotoSansSymbols2-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+    ];
+    for (i, p) in SYMBOLS.iter().enumerate() {
+        let Ok(bytes) = fs::read(p) else { continue };
+        let key = format!("symbols{i}");
+        f.font_data.insert(key.clone(), egui::FontData::from_owned(bytes));
+        for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            if let Some(v) = f.families.get_mut(&fam) {
+                v.push(key.clone());
+            }
+        }
+    }
+}
+
 fn setup_fonts(ctx: &egui::Context, custom: &str) {
     // eigene Schrift (Einstellung „Schrift“): TTF/OTF-Datei
     if !custom.is_empty() {
@@ -323,6 +347,7 @@ fn setup_fonts(ctx: &egui::Context, custom: &str) {
             if let Some(fam) = f.families.get_mut(&egui::FontFamily::Proportional) {
                 fam.insert(0, "custom".into());
             }
+            add_symbol_fonts(&mut f);
             ctx.set_fonts(f);
             return;
         }
@@ -335,6 +360,7 @@ fn setup_fonts(ctx: &egui::Context, custom: &str) {
         if let Some(fam) = f.families.get_mut(&egui::FontFamily::Proportional) {
             fam.insert(0, "segoe".into());
         }
+        add_symbol_fonts(&mut f);
         ctx.set_fonts(f);
     }
     // Linux: die übliche Systemschrift der Distribution (sonst egui-Standardschrift)
@@ -358,6 +384,7 @@ fn setup_fonts(ctx: &egui::Context, custom: &str) {
             if let Some(fam) = f.families.get_mut(&egui::FontFamily::Proportional) {
                 fam.insert(0, "system".into());
             }
+            add_symbol_fonts(&mut f);
             ctx.set_fonts(f);
         }
     }
