@@ -1687,7 +1687,7 @@ impl App {
         }
         ctx.style_mut(|s| s.animation_time = if st.animations { 0.12 } else { 0.0 });
         theme_pref(&ctx, st.theme);
-        i18n::set_lang(&st.ui_lang);
+        i18n::set_lang(&std::env::var("FOLDEX_SHOT_LANG").ok().filter(|_| std::env::var_os("FOLDEX_SHOT").is_some()).unwrap_or_else(|| st.ui_lang.clone()));
         setup_fonts(&ctx, &st.ui_font);
         apply_look(&ctx, &st);
         let themes = themes::Store::load();
@@ -5338,6 +5338,10 @@ impl App {
             // Anzeigeskalierung nachstellen (z. B. 1.25 für 125 %)
             if let Some(z) = std::env::var("FOLDEX_SHOT_ZOOM").ok().and_then(|v| v.parse::<f32>().ok()) {
                 ctx.set_zoom_factor(z);
+            }
+            // Sprache nur für das Bildschirmfoto (FOLDEX_SHOT_LANG=de|en)
+            if let Ok(l) = std::env::var("FOLDEX_SHOT_LANG") {
+                crate::i18n::set_lang(&l);
             }
         }
         if self.dev_frames == 3 {

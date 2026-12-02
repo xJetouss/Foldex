@@ -97,7 +97,7 @@ header.top.scrolled { background: var(--menu); }
 .hero .glow { position: absolute; inset: -18% -12% -10% -12%; z-index: -1; pointer-events: none;
   background: radial-gradient(48% 42% at 62% 40%, rgba(79,142,255,.22), transparent 70%), radial-gradient(36% 30% at 30% 78%, rgba(127,176,255,.12), transparent 70%);
   transform: translate3d(0, calc(var(--hp, 0) * 60px), 0); }
-.motion .hero .window { transform-origin: 50% 0; transform: rotateX(calc((1 - var(--land, 1)) * 16deg + var(--ty, 0) * 1deg)) rotateY(calc(var(--tx, 0) * 1deg)) scale(calc(.94 + var(--land, 1) * .06)) translateY(calc((1 - var(--land, 1)) * 26px)); will-change: transform; }
+.motion .hero .window { transform-origin: 50% 0; transform: rotateX(calc((1 - var(--land, 1)) * 16deg + var(--ty, 0) * 1deg)) rotateY(calc(var(--tx, 0) * 1deg)) scale(calc(.94 + var(--land, 1) * .06)) translateY(calc((1 - var(--land, 1)) * 26px)); }
 .chip { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 600; color: var(--text);
   background: var(--menu); box-shadow: 0 0 0 1px var(--line-2), 0 18px 40px -16px var(--shadow); white-space: nowrap; pointer-events: none; }
 .chip svg.i { width: 16px; height: 16px; color: var(--blue-2); }
@@ -515,6 +515,28 @@ html { background: var(--bg); }
   .motion .ql-track .viewer { position: static; }
   .motion .ql-rail { display: none; }
   .motion .facts .fact { transform: translate3d(0, calc((1 - var(--fe, 1)) * 40px), 0); }
+}
+
+/* ══ Mehr Stellen, an denen sich die Seite beim Scrollen verändert ══ */
+/* --s läuft 0 → 1, während ein Element von unten bis ins obere Drittel wandert (nur mit .motion) */
+/* Suche: das Suchfeld dreht sich aus der Tiefe nach vorn, die Karten gleiten versetzt nach */
+.motion .search-demo[data-scrub] { transform: perspective(1200px) rotateY(calc((1 - var(--s, 1)) * 16deg)) translate3d(calc((1 - var(--s, 1)) * -70px), 0, 0); opacity: calc(.35 + var(--s, 1) * .65); transform-origin: 100% 50%; }
+.motion .modes[data-scrub] .mode { transform: translate3d(calc((1 - var(--s, 1)) * (50px + var(--k, 0) * 45px)), 0, 0); opacity: calc(.2 + var(--s, 1) * .8); }
+.motion .syntax[data-scrub] { transform: translate3d(calc((1 - var(--s, 1)) * 160px), 0, 0); }
+/* Funktionen und KI: Bildschirmfotos richten sich aus der Schräge auf */
+.motion #features .panel figure.shot[data-scrub] { transform: perspective(1400px) rotateX(calc((1 - var(--s, 1)) * 14deg)) scale(calc(.9 + var(--s, 1) * .1)); transform-origin: 50% 100%; }
+.motion #ai figure.shot[data-scrub] { transform: perspective(1400px) rotateY(calc((1 - var(--s, 1)) * -14deg)) translate3d(calc((1 - var(--s, 1)) * -50px), 0, 0); transform-origin: 0 50%; }
+.motion .skills[data-scrub] .skill { transform: translate3d(calc((1 - var(--s, 1)) * (60px + var(--k, 0) * 36px)), 0, 0); opacity: calc(var(--s, 1) * 1.4 - var(--k, 0) * .12); }
+/* Plugins: der Code „tippt sich“ Zeile für Zeile beim Scrollen */
+.motion #plugins pre[data-scrub] { clip-path: inset(0 0 calc((1 - var(--s, 1)) * 100%) 0 round 14px); }
+.motion #plugins .plugin-cols > div[data-scrub] { transform: translate3d(0, calc((1 - var(--s, 1)) * 40px), 0); }
+/* Mehr: die Vergleichstabelle hebt sich heraus */
+.motion .table-scroll[data-scrub] { transform: perspective(1400px) rotateX(calc((1 - var(--s, 1)) * 10deg)) scale(calc(.94 + var(--s, 1) * .06)); transform-origin: 50% 0; }
+/* Abschluss: das Logo dreht sich herein und wächst */
+.motion .final > img[data-scrub] { transform: rotate(calc((1 - var(--s, 1)) * -200deg)) scale(calc(.4 + var(--s, 1) * .6)); }
+@media (max-width: 960px) {
+  .motion .search-demo[data-scrub], .motion #ai figure.shot[data-scrub] { transform: translate3d(0, calc((1 - var(--s, 1)) * 40px), 0); }
+  .motion .syntax[data-scrub] { transform: none; }
 }
 </style>
 </head>
@@ -1293,6 +1315,8 @@ html { background: var(--bg); }
       hero.style.setProperty('--zs', zoom.s.toFixed(3));
     };
     const heads = $$('.head h2'), facts = $$('.facts'), fin = $('.final');
+    const scrubs = $$('.search-demo, .modes, .syntax, #features .panel figure.shot, #ai figure.shot, .skills, #plugins pre, #plugins .plugin-cols > div, .table-scroll, .final > img');
+    scrubs.forEach(el => { el.dataset.scrub = ''; [...el.children].forEach((c, i) => c.style.setProperty('--k', i)); });
     const frame = () => {
       raf = 0;
       const y = scrollY, vh = innerHeight, max = Math.max(1, document.documentElement.scrollHeight - vh);
@@ -1303,14 +1327,15 @@ html { background: var(--bg); }
         if (wide() && track) {
           const span = Math.max(1, track.offsetHeight - vh);
           const t = clamp(y / span);
-          const land = ease(clamp(.25 + t / .3 * .75));
+          // flach und scharf von Anfang an (keine Schräglage, die der Browser unscharf rastert)
+          const land = 1;
           hero.style.setProperty('--land', land.toFixed(3));
           hero.style.setProperty('--hp', clamp(t * 2).toFixed(3));
           if (t > .28 && !zoom) measure();
           hero.style.setProperty('--zk', io2(clamp((t - .32) / .6)).toFixed(3));
         } else {
           const hp = clamp(y / (hero.offsetHeight || 1));
-          hero.style.setProperty('--land', ease(clamp(.25 + hp / .35 * .75)).toFixed(3));
+          hero.style.setProperty('--land', 1);
           hero.style.setProperty('--hp', hp.toFixed(3));
           hero.style.setProperty('--zk', 0);
         }
@@ -1327,6 +1352,11 @@ html { background: var(--bg); }
         if (r.top > vh * 1.3 || r.bottom < -vh * .3) return;
         const e = ease(clamp((vh * .95 - r.top) / (vh * .55)));
         g.style.setProperty('--fe', e.toFixed(3));
+      });
+      scrubs.forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (!r.height || r.top > vh * 1.2 || r.bottom < -vh * .2) return;
+        el.style.setProperty('--s', ease(clamp((vh - r.top) / (vh * .6))).toFixed(3));
       });
       if (fin) {
         const r = fin.getBoundingClientRect();
@@ -1388,7 +1418,7 @@ html { background: var(--bg); }
       };
       watch($$('.head, .final'));
       // Kaskade: Absätze der Köpfe, Karten, Fakten, Plattformen
-      $$('.head p, .mode, .platform, .faq details, .contact, .syntax > span, .skill, .card').forEach(el => {
+      $$('.head p, .platform, .faq details, .contact').forEach(el => {
         const sib = [...el.parentElement.children].filter(x => x.matches(el.tagName.toLowerCase() + (el.className ? '.' + el.classList[0] : '')));
         el.style.setProperty('--i', Math.min(6, sib.indexOf(el)));
         el.classList.add('rv');
