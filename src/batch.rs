@@ -151,13 +151,20 @@ pub fn run(o: Opts, done: &AtomicU64, cancel: &AtomicBool) -> String {
 pub fn window(ctx: &egui::Context, th: &Theme, o: &mut Opts) -> Option<bool> {
     let mut open = true;
     let mut res = None;
-    egui::Window::new(if o.paths.len() == 1 { "Bild bearbeiten".to_string() } else { format!("{} Bilder bearbeiten", o.paths.len()) })
-        .open(&mut open)
+    let title = if o.paths.len() == 1 { crate::i18n::tr("Bild bearbeiten").to_string() } else { format!("{} {}", o.paths.len(), crate::i18n::tr("Bilder bearbeiten")) };
+    let bw = (ctx.screen_rect().width() - 44.0).clamp(220.0, 420.0);
+    egui::Window::new(&title)
+        .id(egui::Id::new("batch_win"))
+        .title_bar(false)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .frame(egui::Frame::window(&ctx.style()).fill(th.panel).rounding(egui::Rounding::same(crate::ui::rad(14.0))).inner_margin(egui::Margin::same(14.0)))
         .show(ctx, |ui| {
-            ui.set_width(420.0);
+            ui.set_width(bw);
+            if crate::ui::win_head(ui, th, &title) {
+                open = false;
+            }
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(egui::RichText::new(crate::i18n::tr("Größe")).strong());
             ui.horizontal_wrapped(|ui| {

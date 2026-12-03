@@ -1132,6 +1132,8 @@ struct Job {
     rx: Receiver<Result<Outcome, String>>,
     /// Ergebnis gehört ins WhatsApp-Fenster
     for_wa: bool,
+    /// Übergabe an eine andere App: klappt sie, schließt sich das Teilen-Fenster
+    app: bool,
 }
 
 /// Eigenen Upload-Dienst anlegen bzw. bearbeiten.
@@ -1169,6 +1171,8 @@ pub struct ShareWin {
     icon_tx: Sender<(String, egui::ColorImage)>,
     icon_rx: Receiver<(String, egui::ColorImage)>,
     host_dlg: Option<HostDialog>,
+    /// eine andere App wurde geöffnet → Fenster beim nächsten Bild schließen
+    close_req: bool,
 }
 
 impl ShareWin {
@@ -1202,7 +1206,7 @@ impl ShareWin {
             c3.request_repaint();
         });
         let (icon_tx, icon_rx) = mpsc::channel();
-        let w = ShareWin { files, total, kind: kinds.join(", "), apps: Vec::new(), apps_rx: Some(rx), icons: HashMap::new(), thumb: None, thumb_rx: Some(trx), picker: None, job: None, result: None, copied: false, wa: None, hwnd, icon_tx, icon_rx, host_dlg: None };
+        let w = ShareWin { files, total, kind: kinds.join(", "), apps: Vec::new(), apps_rx: Some(rx), icons: HashMap::new(), thumb: None, thumb_rx: Some(trx), picker: None, job: None, result: None, copied: false, wa: None, hwnd, icon_tx, icon_rx, host_dlg: None, close_req: false };
         w.load_icons(Host::all(), ctx);
         w
     }
@@ -1227,7 +1231,7 @@ impl ShareWin {
                 let (_tx, rx) = mpsc::channel();
                 std::mem::forget(_tx);
                 let prog = Arc::new(AtomicU64::new(self.total * 62 / 100));
-                self.job = Some(Job { title: "Lade zu catbox.moe hoch".into(), file: names_str(&self.files), prog, total: self.total.max(1), cancel: Arc::new(AtomicBool::new(false)), rx, for_wa: false });
+                self.job = Some(Job { title: "Lade zu catbox.moe hoch".into(), file: names_str(&self.files), prog, total: self.total.max(1), cancel: Arc::new(AtomicBool::new(false)), rx, for_wa: false, app: false });
             }
             "wa-desktop" | "wa-share" => {
                 let mut w = WaDialog { aumid: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(), message: names_str(&self.files), link: None, note: None, copied: false, auto: None };
@@ -1288,6 +1292,7 @@ impl ShareWin {
             Target::WhatsAppLink(h) => format!("Lade für WhatsApp zu {} hoch", h.name()),
         };
         let for_wa = matches!(t, Target::WhatsAppLink(_));
+        let app = matches!(t, Target::App(_));
         let link_host = Host::for_links(&files);
         std::thread::spawn(move || {
             let r = match t {
@@ -1334,7 +1339,7 @@ impl ShareWin {
             ctx2.request_repaint();
         });
         let file = if self.files.len() == 1 { names_str(&self.files) } else { format!("{} Dateien", self.files.len()) };
-        self.job = Some(Job { title, file, prog, total: self.total.max(1), cancel, rx, for_wa });
+        self.job = Some(Job { title, file, prog, total: self.total.max(1), cancel, rx, for_wa, app });
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
@@ -1378,6 +1383,12 @@ impl ShareWin {
                     if let Ok(Outcome { link: Some(l), .. }) = &r {
                         ctx.copy_text(l.clone());
                         self.copied = true;
+                    }
+                    // andere App ist offen: Teilen-Fenster schließen (der Link liegt schon in der Zwischenablage)
+                    if j.app && r.is_ok() {
+                        self.close_req = true;
+                        self.job = None;
+                        return;
                     }
                     self.result = Some(r.map_err(|e| if e == "abgebrochen" { "Abgebrochen.".into() } else { e }));
                     self.job = None;
@@ -1428,8 +1439,10 @@ impl ShareWin {
                             let os = if cfg!(target_os = "android") { "Android" } else { "Windows" };
                             let b = ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(crate::i18n::tr("Nativ teilen")).size(13.0)).min_size(vec2(0.0, if cfg!(target_os = "android") { 40.0 } else { 30.0 })).rounding(crate::ui::rad(8.0)));
                             if b.on_hover_text(format!("Teilen-Menü von {os} öffnen")).clicked() {
-                                if let Err(e) = native_share(self.hwnd, &self.files, None) {
-                                    self.result = Some(Err(format!("Teilen-Menü von {os}: {e}")));
+                                match native_share(self.hwnd, &self.files, None) {
+                                    // Systemmenü übernimmt: Foldex-Fenster schließen
+                                    Ok(()) => self.close_req = true,
+                                    Err(e) => self.result = Some(Err(format!("Teilen-Menü von {os}: {e}"))),
                                 }
                             }
                         }
@@ -1446,6 +1459,9 @@ impl ShareWin {
         self.host_dlg_ui(ctx, th);
         self.progress_ui(ctx, th);
         self.result_ui(ctx, th);
+        if std::mem::take(&mut self.close_req) {
+            return false;
+        }
         if !open {
             if let Some(j) = &self.job {
                 j.cancel.store(true, Relaxed);
@@ -1586,6 +1602,7 @@ impl ShareWin {
         let files = self.files.clone();
         let mut open = true;
         let mut upload = false;
+        let mut close_after = false;
         let green = rgb(0x25d366);
         let Some(w) = &mut self.wa else { return };
         egui::Window::new(crate::i18n::tr("An WhatsApp senden"))
@@ -1634,6 +1651,9 @@ impl ShareWin {
                 // Ergebnis der automatischen Auswahl
                 if let Some(r) = w.auto.as_ref().and_then(|rx| rx.try_recv().ok()) {
                     w.auto = None;
+                    if matches!(r, Pick::Done) {
+                        close_after = true;
+                    }
                     w.note = Some(match r {
                         Pick::Done => (false, "WhatsApp geöffnet – Chats auswählen und senden. Die Datei ist angehängt.".into()),
                         Pick::NoWhatsApp => (false, "WhatsApp war im Teilen-Fenster nicht zu finden – dort bitte selbst WhatsApp wählen.".into()),
@@ -1663,6 +1683,10 @@ impl ShareWin {
                         open::that_detached("https://web.whatsapp.com").map_err(std::io::Error::other)
                     };
                     let where_ = if desktop { "WhatsApp" } else { "WhatsApp Web" };
+                    if r.is_ok() && ok {
+                        // WhatsApp ist offen – Teilen-Fenster schließen
+                        close_after = true;
+                    }
                     w.note = Some(match (r, ok) {
                         (Ok(_), true) => (false, format!("{where_} geöffnet – Chat wählen und Strg+V drücken, dann senden.")),
                         (Ok(_), false) => (true, format!("{where_} geöffnet, aber die Zwischenablage war belegt – Datei aus dem Explorer in den Chat ziehen.")),
@@ -1684,7 +1708,7 @@ impl ShareWin {
                         // Desktop-App über das offizielle Schema, sonst der universelle wa.me-Link (öffnet Web bzw. App)
                         let url = if w.aumid.is_empty() { format!("https://wa.me/?text={}", enc(&w.message)) } else { format!("whatsapp://send?text={}", enc(&w.message)) };
                         match open::that_detached(url) {
-                            Ok(()) => w.note = Some((false, "WhatsApp geöffnet – Chat wählen und senden.".into())),
+                            Ok(()) => close_after = true,
                             Err(e) => w.note = Some((true, format!("WhatsApp lässt sich nicht öffnen: {e}"))),
                         }
                     }
@@ -1698,6 +1722,12 @@ impl ShareWin {
             if let Some(h) = host {
                 self.start(Target::WhatsAppLink(h), ctx);
             }
+        }
+        if close_after {
+            // WhatsApp ist offen: WhatsApp- und Teilen-Fenster schließen
+            self.wa = None;
+            self.close_req = true;
+            return;
         }
         if !open {
             if let Some(j) = self.job.as_ref().filter(|j| j.for_wa) {

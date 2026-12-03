@@ -1378,7 +1378,7 @@ impl Preview {
         }
         if v.kind == Kind::Image && self.tex.is_some() {
             ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| self.image_actions(ui, th, p));
+            ui.horizontal_wrapped(|ui| self.image_actions(ui, th, p, false));
         }
         ui.add_space(14.0);
         self.details_ui(ui, th);
@@ -1391,6 +1391,8 @@ impl Preview {
         let mut zoom_req: Option<f32> = None;
         let mut edit = false;
         let w = ui.available_width();
+        // schmal (Handy): Knöpfe nur als Symbol, kein Zoom-Feld (Zwei-Finger-Zoom), Details als Blatt von unten
+        let narrow = w < 560.0;
         // Kopfzeile: Symbol, Name und Kennzeile links, Aktionen rechts
         let (hr, _) = ui.allocate_exact_size(vec2(w, 42.0), egui::Sense::hover());
         let mut right = ui.new_child(egui::UiBuilder::new().max_rect(hr).layout(egui::Layout::right_to_left(egui::Align::Center)));
@@ -1407,18 +1409,20 @@ impl Preview {
                     self.open_image_editor(p);
                 }
                 if self.tex.is_some() {
-                    if crate::ui::cmd_btn(&mut right, th, Some(crate::ui::Ic::Pencil), "Bearbeiten", true, false).on_hover_text(crate::i18n::tr("Bildeditor: Werkzeuge, Anpassungen, Filter")).clicked() {
+                    if crate::ui::cmd_btn(&mut right, th, Some(crate::ui::Ic::Pencil), if narrow { "" } else { "Bearbeiten" }, true, false).on_hover_text(crate::i18n::tr("Bildeditor: Werkzeuge, Anpassungen, Filter")).clicked() {
                         self.open_image_editor(p);
                     }
-                    self.image_actions(&mut right, th, p);
-                    right.add_space(4.0);
-                    zoom_req = self.zoom_group(&mut right, th);
+                    self.image_actions(&mut right, th, p, narrow);
+                    if !narrow {
+                        right.add_space(4.0);
+                        zoom_req = self.zoom_group(&mut right, th);
+                    }
                 }
             }
             _ => {
                 if self.player.is_some() {
                     let tip = if v.kind == Kind::Video { "Videoeditor: zuschneiden, ausschneiden, Ton, Tempo, Drehen, Auflösung, Format" } else { "Audioeditor: schneiden, ein-/ausblenden, Lautstärke, Normalisieren, Format" };
-                    edit = crate::ui::cmd_btn(&mut right, th, Some(crate::ui::Ic::Pencil), "Bearbeiten", true, false).on_hover_text(crate::i18n::tr(tip)).clicked();
+                    edit = crate::ui::cmd_btn(&mut right, th, Some(crate::ui::Ic::Pencil), if narrow { "" } else { "Bearbeiten" }, true, false).on_hover_text(crate::i18n::tr(tip)).clicked();
                 }
             }
         }
@@ -1509,6 +1513,24 @@ impl Preview {
                 }
             }
         }
+        // Details auf schmalen Bildschirmen: Blatt von unten über dem Inhalt (mit eigenem Schließen-Knopf)
+        if self.show_details && side.is_none() {
+            let h = (body.height() * 0.6).max(160.0).min(body.height());
+            let sr = Rect::from_min_max(pos2(body.left(), body.bottom() - h), body.max);
+            // fängt Klicks und Wischen ab, damit darunter nichts reagiert
+            ui.interact(sr, ui.id().with("pv_det_sheet"), egui::Sense::click_and_drag());
+            ui.painter().rect(sr, crate::ui::rad(14.0), th.panel, Stroke::new(1.0, th.line));
+            let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink(12.0)).layout(egui::Layout::top_down(egui::Align::Min)));
+            su.set_clip_rect(sr.intersect(ui.clip_rect()));
+            let mut close = false;
+            su.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| close = crate::ui::close_btn(ui, th).clicked());
+            });
+            egui::ScrollArea::vertical().id_salt("pv_det_sc").auto_shrink([false, false]).show(&mut su, |ui| self.details_list(ui, th));
+            if close {
+                self.show_details = false;
+            }
+        }
         // Audio- bzw. Videoeditor (Knopf oben in der Kopfzeile)
         if edit {
             if let (Some(pl), Some(Data::Media(info, _))) = (&mut self.player, &self.data) {
@@ -1538,13 +1560,13 @@ impl Preview {
     }
 
     /// Bild kopieren, erkannten Text kopieren
-    fn image_actions(&mut self, ui: &mut egui::Ui, th: &Theme, p: &Path) {
+    fn image_actions(&mut self, ui: &mut egui::Ui, th: &Theme, p: &Path, compact: bool) {
         let words_n = self.ocr.as_ref().map_or(0, |o| o.words.len());
-        if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), "Bild kopieren", true, false).on_hover_text(crate::i18n::tr("Bild in die Zwischenablage")).clicked() {
+        if crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Copy), if compact { "" } else { "Bild kopieren" }, true, false).on_hover_text(crate::i18n::tr("Bild in die Zwischenablage")).clicked() {
             set_note(&self.note, "Bild wird kopiert …");
             copy_image_bg(p.to_path_buf(), self.note.clone(), ui.ctx().clone());
         }
-        if words_n > 0 && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Docs), "Text kopieren", true, false).on_hover_text(crate::i18n::tr("Gesamten erkannten Text kopieren")).clicked() {
+        if words_n > 0 && crate::ui::cmd_btn(ui, th, Some(crate::ui::Ic::Docs), if compact { "" } else { "Text kopieren" }, true, false).on_hover_text(crate::i18n::tr("Gesamten erkannten Text kopieren")).clicked() {
             if let Some(o) = &self.ocr {
                 ui.ctx().copy_text(crate::ocr::all_text(&o.words));
                 set_note(&self.note, "Text kopiert");

@@ -569,6 +569,13 @@ pub fn cmd_btn(ui: &mut Ui, th: &Theme, ic: Option<Ic>, label: &str, enabled: bo
     resp
 }
 
+/// Kleiner Pfeil nach rechts (Pfadtrenner).
+pub fn paint_chevron(p: &Painter, c: Pos2, col: Color32) {
+    let s = Stroke::new(1.3, col);
+    p.line_segment([c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0)], s);
+    p.line_segment([c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)], s);
+}
+
 /// Senkrechter Trenner zwischen Knopfgruppen.
 pub fn sep_v(ui: &mut Ui, th: &Theme) {
     let (rect, _) = ui.allocate_exact_size(vec2(9.0, 32.0), Sense::hover());
@@ -607,6 +614,53 @@ pub fn menu_entry(ui: &mut Ui, ic: Option<Ic>, label: &str, shortcut: &str, enab
         ui.close_menu();
     }
     c
+}
+
+/// Größerer Menüeintrag mit Symbol-Kachel, Titel und einer Zeile Beschreibung (z. B. Werkzeuge).
+/// Lange Texte enden mit „…“; auf dem Handy sind die Zeilen höher. Schließt das Menü beim Klick.
+pub fn menu_card(ui: &mut Ui, ic: Ic, title: &str, desc: &str) -> bool {
+    let title = crate::i18n::tr(title);
+    let desc = crate::i18n::tr(desc);
+    let th = theme(ui);
+    let phone = cfg!(target_os = "android");
+    let w = ui.available_width().max(if phone { 240.0 } else { 300.0 });
+    let h = if phone { 62.0 } else { 52.0 };
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    if hot {
+        let c = if resp.is_pointer_button_down_on() { th.press } else { th.hover };
+        ui.painter().rect_filled(rect.shrink2(vec2(2.0, 1.0)), Rounding::same(rad(8.0)), c);
+    }
+    let ts = if phone { 38.0 } else { 34.0 };
+    let tile = Rect::from_center_size(pos2(rect.min.x + 8.0 + ts / 2.0, rect.center().y), vec2(ts, ts));
+    ui.painter().rect_filled(tile, Rounding::same(rad(8.0)), th.accent.gamma_multiply(if hot { 0.24 } else { 0.14 }));
+    draw(ui.painter(), Rect::from_center_size(tile.center(), vec2(18.0, 18.0)), ic, th.accent);
+    let x = tile.max.x + 12.0;
+    let tw = rect.max.x - x - 10.0;
+    paint_text(ui, x, rect.center().y - 9.0, title, 14.0, th.text, tw, false);
+    paint_text(ui, x, rect.center().y + 10.0, desc, 12.0, th.sub, tw, false);
+    let c = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+    if c {
+        ui.close_menu();
+    }
+    c
+}
+
+/// Kopfzeile für Fenster ohne egui-Titelleiste: Titel (lange Titel enden mit „…“) und der runde
+/// Schließen-Knopf wie überall sonst. Rückgabe: true = schließen.
+pub fn win_head(ui: &mut Ui, th: &Theme, title: &str) -> bool {
+    let title = crate::i18n::tr(title);
+    let mut close = false;
+    ui.horizontal(|ui| {
+        let s = if cfg!(target_os = "android") { 46.0 } else { 36.0 };
+        let w = (ui.available_width() - s - 8.0).max(40.0);
+        let (r, _) = ui.allocate_exact_size(vec2(w, s), Sense::hover());
+        paint_text(ui, r.min.x + 2.0, r.center().y, title, 16.0, th.text, w - 4.0, false);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = close_btn(ui, th).clicked();
+        });
+    });
+    close || ui.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 /// Auswahlfeld im Stil der übrigen Menüs: feste Breite, langer Text endet mit „…“, die Liste hat dieselbe Breite

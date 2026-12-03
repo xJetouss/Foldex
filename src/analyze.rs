@@ -417,6 +417,35 @@ impl Analyzer {
         self.dups = None;
     }
 
+    /// Einen Ordner höher: innerhalb des Scans sofort, am oberen Ende wird der übergeordnete Ordner gescannt
+    fn go_up(&mut self, ctx: &egui::Context) {
+        if let Some(p) = self.tree.as_ref().map(|t| t.nodes[self.cur].parent).filter(|p| *p != NONE) {
+            self.set_cur(p);
+        } else if let Some(par) = self.root.parent().map(Path::to_path_buf) {
+            self.change_root(par, ctx);
+        }
+    }
+
+    fn can_go_up(&self) -> bool {
+        self.tree.as_ref().is_some_and(|t| t.nodes[self.cur].parent != NONE) || self.root.parent().is_some()
+    }
+
+    /// Anderen Ordner analysieren (neuer Scan)
+    fn change_root(&mut self, root: PathBuf, ctx: &egui::Context) {
+        if let Some(s) = &self.scan {
+            s.pr.cancel.store(true, Relaxed);
+        }
+        self.root = root;
+        self.tree = None;
+        self.cur = 0;
+        self.stats = Stats::default();
+        self.hover = None;
+        self.chart_hover = None;
+        self.confirm = None;
+        self.downloads = None;
+        self.rescan(ctx);
+    }
+
     fn set_cur(&mut self, i: usize) {
         self.cur = i;
         self.hover = None;
@@ -495,32 +524,33 @@ impl Analyzer {
                 ctx.request_repaint_after(Duration::from_millis(150));
             }
         }
-        let inner = rect.shrink2(vec2(18.0, 14.0));
+        let tight = rect.width() < 600.0;
+        let inner = if tight { rect.shrink2(vec2(10.0, 8.0)) } else { rect.shrink2(vec2(18.0, 14.0)) };
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         self.header(&mut ui, th, &ctx);
-        ui.add_space(12.0);
+        ui.add_space(if tight { 8.0 } else { 12.0 });
         if self.tree.is_none() {
             self.scanning_ui(&mut ui, th);
             return None;
         }
         // Tasten: Rücktaste = nach oben, F5 = neu scannen, Entf = markiertes in den Papierkorb
-        let (back, f5) = ctx.input(|i| (i.key_pressed(egui::Key::Backspace), i.key_pressed(egui::Key::F5)));
+        let (back, f5) = ctx.input(|i| (i.key_pressed(egui::Key::Backspace) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowUp)), i.key_pressed(egui::Key::F5)));
         if !ctx.wants_keyboard_input() {
             if back {
-                if let Some(p) = self.tree.as_ref().map(|t| t.nodes[self.cur].parent).filter(|p| *p != NONE) {
-                    self.set_cur(p);
-                }
+                self.go_up(&ctx);
             }
             if f5 {
                 self.rescan(&ctx);
             }
         }
+        self.views_ui(&mut ui, th);
         let body = ui.available_rect_before_wrap();
         let narrow = body.width() < 760.0;
         let side_w = if narrow { body.width() } else { (body.width() * 0.36).clamp(300.0, 440.0) };
         let (side, chart) = if narrow {
-            let h = (body.height() * 0.48).max(220.0);
+            // schmal (Handy): Diagramm oben, nie höher als breit, darunter die Liste
+            let h = (body.height() * 0.42).min(body.width() * 0.9).max(200.0);
             (Rect::from_min_max(pos2(body.left(), body.top() + h + 10.0), body.max), Rect::from_min_size(body.min, vec2(body.width(), h)))
         } else {
             (Rect::from_min_size(body.min, vec2(side_w, body.height())), Rect::from_min_max(pos2(body.left() + side_w + 16.0, body.top()), body.max))
@@ -550,56 +580,157 @@ impl Analyzer {
 
     fn header(&mut self, ui: &mut egui::Ui, th: &Theme, ctx: &egui::Context) {
         let w = ui.available_width();
-        let (hr, _) = ui.allocate_exact_size(vec2(w, 46.0), Sense::hover());
+        let tight = w < 600.0;
+        let h = if cfg!(target_os = "android") { 42.0 } else { 34.0 };
+        // Zeile 1: nach oben · Pfad · Aktionen (wie die Adressleiste im Explorer)
+        let (hr, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(hr).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        row.spacing_mut().item_spacing.x = 4.0;
+        let up = self.can_go_up();
+        if ui::tool_btn(&mut row, th, Ic::Up, "Übergeordneter Ordner (Alt+↑)", up, false).clicked() {
+            self.go_up(ctx);
+        }
         let mut right = ui.new_child(egui::UiBuilder::new().max_rect(hr).layout(egui::Layout::right_to_left(egui::Align::Center)));
-        right.spacing_mut().item_spacing.x = 6.0;
+        right.spacing_mut().item_spacing.x = 2.0;
         if self.scan.is_some() {
-            if ui::cmd_btn(&mut right, th, Some(Ic::Close), "Abbrechen", true, false).clicked() {
+            if ui::tool_btn(&mut right, th, Ic::Close, "Scan abbrechen", true, false).clicked() {
                 if let Some(s) = &self.scan {
                     s.pr.cancel.store(true, Relaxed);
                 }
             }
         } else {
-            if ui::cmd_btn(&mut right, th, Some(Ic::Refresh), "Neu scannen", true, false).on_hover_text("F5").clicked() {
+            if ui::tool_btn(&mut right, th, Ic::Refresh, "Neu scannen (F5)", true, false).clicked() {
                 self.rescan(ctx);
             }
-            if self.tree.is_some() && ui::cmd_btn(&mut right, th, Some(Ic::Download), "Als CSV speichern", true, false).clicked() {
+            if self.tree.is_some() && ui::tool_btn(&mut right, th, Ic::Download, "Als CSV speichern", true, false).clicked() {
                 match self.export_csv() {
                     Ok(p) => self.note(format!("{}: {}", crate::i18n::pick("Gespeichert", "Saved"), p.display())),
                     Err(e) => self.note(e),
                 }
             }
-        }
-        let used = right.min_rect();
-        let tr = Rect::from_min_max(hr.min, pos2(if used.width() > 1.0 { used.left() - 12.0 } else { hr.right() }, hr.bottom()));
-        let ir = Rect::from_center_size(pos2(tr.left() + 17.0, tr.center().y), vec2(34.0, 34.0));
-        ui.painter().rect_filled(ir, ui::rad(9.0), th.accent.gamma_multiply(0.16));
-        ui::draw(ui.painter(), ir.shrink(8.0), Ic::Chart, th.accent);
-        let mut tu = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(ir.right() + 12.0, tr.top()), tr.max)).layout(egui::Layout::top_down(egui::Align::Min)));
-        tu.spacing_mut().item_spacing.y = 1.0;
-        tu.add_space(2.0);
-        tu.add(egui::Label::new(egui::RichText::new(crate::i18n::tr("Ordner analysieren")).size(17.0).strong().color(th.text)).truncate());
-        let sub = match &self.tree {
-            Some(t) => {
-                let r = &t.nodes[0];
-                let mut s = format!(
-                    "{}  ·  {}  ·  {} {}  ·  {} {}",
-                    self.root.display(),
-                    fmt_size(r.size),
-                    fmt_count(r.files),
-                    crate::i18n::pick("Dateien", "files"),
-                    fmt_count(r.dirs),
-                    crate::i18n::pick("Ordner", "folders")
-                );
-                if let Ok(free) = fs4::available_space(&self.root) {
-                    s.push_str(&format!("  ·  {} {}", fmt_size(free), crate::i18n::pick("frei", "free")));
+            if !cfg!(target_os = "android") && ui::tool_btn(&mut right, th, Ic::Open, "Anderen Ordner analysieren …", true, false).clicked() {
+                if let Some(d) = rfd::FileDialog::new().set_directory(&self.root).pick_folder() {
+                    self.change_root(d, ctx);
                 }
-                s.push_str(&format!("  ·  {:.1} s", self.took.as_secs_f32()));
-                s
             }
-            None => self.root.display().to_string(),
-        };
-        tu.add(egui::Label::new(egui::RichText::new(sub).size(12.0).color(th.sub)).truncate());
+        }
+        let left = row.min_rect().right() + 4.0;
+        let rgt = right.min_rect().left() - 6.0;
+        let bar = Rect::from_min_max(pos2(left, hr.top() + 1.0), pos2(rgt.max(left + 40.0), hr.bottom() - 1.0));
+        self.path_bar(ui, th, bar, ctx);
+        // Zeile 2: Größe groß, Rest ruhig daneben
+        ui.add_space(if tight { 8.0 } else { 12.0 });
+        let (sr, _) = ui.allocate_exact_size(vec2(w, if tight { 40.0 } else { 30.0 }), Sense::hover());
+        match &self.tree {
+            Some(t) => {
+                let n = &t.nodes[self.cur];
+                let big = fmt_size(n.size);
+                let g = ui.painter().layout_no_wrap(big, FontId::proportional(if tight { 20.0 } else { 22.0 }), th.text);
+                let gw = g.size().x;
+                let mut parts = vec![
+                    format!("{} {}", fmt_count(n.files), crate::i18n::pick("Dateien", "files")),
+                    format!("{} {}", fmt_count(n.dirs), crate::i18n::pick("Ordner", "folders")),
+                ];
+                if let Ok(free) = fs4::available_space(&self.root) {
+                    parts.push(format!("{} {}", fmt_size(free), crate::i18n::pick("frei", "free")));
+                }
+                parts.push(format!("{:.1} s", self.took.as_secs_f32()));
+                let meta = parts.join("  ·  ");
+                if tight {
+                    // Handy: zwei Zeilen
+                    ui.painter().galley(pos2(sr.left(), sr.top()), g, th.text);
+                    ui::paint_text(ui, sr.left(), sr.bottom() - 7.0, &meta, 12.0, th.sub, sr.width(), false);
+                } else {
+                    ui.painter().galley(pos2(sr.left(), sr.center().y - 14.0), g, th.text);
+                    ui::paint_text(ui, sr.left() + gw + 14.0, sr.center().y + 2.0, &meta, 12.5, th.sub, sr.width() - gw - 14.0, false);
+                }
+            }
+            None => {
+                ui::paint_text(ui, sr.left(), sr.center().y, crate::i18n::tr("Wird gescannt …"), 13.0, th.sub, sr.width(), false);
+            }
+        }
+    }
+
+    /// Pfad als Feld mit anklickbaren Teilen: Teile über dem gescannten Ordner scannen dort neu,
+    /// Teile darunter springen sofort. Lange Namen enden mit „…“, bei Platzmangel fallen vorne Teile weg.
+    fn path_bar(&mut self, ui: &mut egui::Ui, th: &Theme, bar: Rect, ctx: &egui::Context) {
+        enum Seg {
+            Path(PathBuf),
+            Node(usize),
+        }
+        ui.painter().rect(bar, ui::rad(6.0), th.field, Stroke::new(1.0, th.line));
+        let mut segs: Vec<(String, Seg)> = Vec::new();
+        for a in self.root.ancestors().skip(1).collect::<Vec<_>>().into_iter().rev() {
+            let name = a.file_name().map_or_else(|| a.display().to_string().trim_end_matches(['\\', '/']).to_string(), |n| n.to_string_lossy().into_owned());
+            if !name.is_empty() {
+                segs.push((name, Seg::Path(a.to_path_buf())));
+            }
+        }
+        let root_name = self.root.file_name().map_or_else(|| self.root.display().to_string().trim_end_matches(['\\', '/']).to_string(), |n| n.to_string_lossy().into_owned());
+        let mut chain = Vec::new();
+        if let Some(t) = &self.tree {
+            let mut i = self.cur;
+            while i != NONE {
+                chain.push(i);
+                i = t.nodes[i].parent;
+            }
+            chain.reverse();
+            for &n in &chain {
+                segs.push((if n == 0 { root_name.clone() } else { t.nodes[n].name.clone() }, Seg::Node(n)));
+            }
+        } else {
+            segs.push((root_name, Seg::Node(0)));
+        }
+        let font = FontId::proportional(13.0);
+        let maxw = 170.0;
+        let widths: Vec<f32> = segs.iter().map(|(n, _)| ui.painter().layout_no_wrap(n.clone(), font.clone(), th.text).size().x.min(maxw)).collect();
+        let sep = 16.0;
+        let avail = bar.width() - 20.0;
+        // so viele Teile von hinten, wie hineinpassen (der letzte immer, notfalls gekürzt)
+        let mut first = segs.len() - 1;
+        let mut used = widths[first];
+        while avail > 140.0 && first > 0 && used + sep + widths[first - 1] + 28.0 <= avail {
+            first -= 1;
+            used += sep + widths[first];
+        }
+        let mut x = bar.left() + 10.0;
+        let cy = bar.center().y;
+        if first > 0 && avail > 140.0 {
+            ui.painter().text(pos2(x, cy), Align2::LEFT_CENTER, "…", font.clone(), th.sub);
+            x += 14.0;
+            ui::paint_chevron(ui.painter(), pos2(x + 3.0, cy), th.sub);
+            x += 12.0;
+        }
+        let last = segs.len() - 1;
+        let mut go: Option<&Seg> = None;
+        for k in first..segs.len() {
+            let w = if k == last { (bar.right() - 8.0 - x).max(20.0).min(widths[k].max(20.0)) } else { widths[k] };
+            let r = Rect::from_min_size(pos2(x - 4.0, bar.top() + 3.0), vec2(w + 8.0, bar.height() - 6.0));
+            let resp = ui.interact(r, ui.id().with(("an_seg", k)), Sense::click());
+            if resp.hovered() && k != last {
+                ui.painter().rect_filled(r, ui::rad(4.0), th.hover);
+            }
+            ui::paint_text(ui, x, cy, &segs[k].0, 13.0, if k == last { th.text } else { th.sub }, w + 1.0, false);
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && k != last {
+                go = Some(&segs[k].1);
+            }
+            x += w;
+            if k != last {
+                ui::paint_chevron(ui.painter(), pos2(x + sep / 2.0, cy), th.sub);
+                x += sep;
+            }
+        }
+        match go {
+            Some(Seg::Node(n)) => {
+                let n = *n;
+                self.set_cur(n);
+            }
+            Some(Seg::Path(p)) => {
+                let p = p.clone();
+                self.change_root(p, ctx);
+            }
+            None => {}
+        }
     }
 
     fn scanning_ui(&mut self, ui: &mut egui::Ui, th: &Theme) {
@@ -624,37 +755,49 @@ impl Analyzer {
         ui.ctx().request_repaint();
     }
 
+    /// Ansichten über die ganze Breite
+    fn views_ui(&mut self, ui: &mut egui::Ui, th: &Theme) {
+        // Ansichten als Reiter mit Unterstrich (auf schmalen Bildschirmen seitlich wischbar)
+        let tab_h = if cfg!(target_os = "android") { 40.0 } else { 32.0 };
+        egui::ScrollArea::horizontal().id_salt("an_views").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (v, l) in [(View::Content, "Inhalt"), (View::Largest, "Größte Dateien"), (View::Types, "Dateitypen"), (View::Age, "Alter"), (View::Dups, "Duplikate"), (View::Empty, "Leere Ordner")] {
+                    let on = self.view == v;
+                    let label = crate::i18n::tr(l);
+                    let tw = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.0), th.text).size().x;
+                    let (r, resp) = ui.allocate_exact_size(vec2(tw + 20.0, tab_h), Sense::click());
+                    if resp.hovered() && !on {
+                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 3.0)), ui::rad(6.0), th.hover);
+                    }
+                    ui.painter().text(r.center() - vec2(0.0, 1.0), Align2::CENTER_CENTER, label, FontId::proportional(13.0), if on { th.text } else { th.sub });
+                    if on {
+                        ui.painter().rect_filled(Rect::from_min_size(pos2(r.left() + 8.0, r.bottom() - 2.0), vec2(r.width() - 16.0, 2.0)), 1.0, th.accent);
+                    }
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.view = v;
+                    }
+                }
+            });
+        });
+        let lr = ui.available_rect_before_wrap();
+        ui.painter().line_segment([pos2(lr.left(), lr.top()), pos2(lr.right(), lr.top())], Stroke::new(1.0, th.line));
+        ui.add_space(8.0);
+    }
+
     // ── linke Spalte: Ansichten ──
 
     fn side_ui(&mut self, ui: &mut egui::Ui, th: &Theme) -> Option<AnalyzeOut> {
         let mut out = None;
-        // Ansichten als Pillen
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for (v, l) in [(View::Content, "Inhalt"), (View::Largest, "Größte Dateien"), (View::Types, "Dateitypen"), (View::Age, "Alter"), (View::Dups, "Duplikate"), (View::Empty, "Leere Ordner")] {
-                let on = self.view == v;
-                let b = egui::Button::new(egui::RichText::new(crate::i18n::tr(l)).size(12.5).color(if on { th.on_accent() } else { th.text }))
-                    .fill(if on { th.accent } else { th.field })
-                    .stroke(Stroke::new(1.0, if on { th.accent } else { th.line }))
-                    .rounding(ui::rad(13.0))
-                    .min_size(vec2(0.0, 26.0));
-                if ui.add(b).clicked() {
-                    self.view = v;
-                }
-            }
-        });
-        ui.add_space(10.0);
-        // Pfad (Brotkrumen) des aktuellen Ordners
-        self.crumbs(ui, th);
-        ui.add_space(6.0);
+
         if self.view == View::Dups {
             return self.dups_ui(ui, th);
         }
         if let Some((d, old)) = self.stats.old_downloads {
             let txt = format!("{}: {} {}", crate::i18n::pick("Downloads", "Downloads"), fmt_size(old), crate::i18n::pick("älter als 30 Tage", "older than 30 days"));
-            let r = egui::Frame::none().fill(th.accent.gamma_multiply(0.12)).rounding(ui::rad(8.0)).inner_margin(egui::Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
+            let r = egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(ui::rad(8.0)).inner_margin(egui::Margin::symmetric(10.0, 7.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new(txt).size(12.0).color(th.text));
+                ui.add(egui::Label::new(egui::RichText::new(txt).size(12.0).color(th.text)).truncate());
             });
             if r.response.interact(Sense::click()).on_hover_text(crate::i18n::tr("Downloads ansehen")).clicked() {
                 self.set_cur(d);
@@ -696,7 +839,7 @@ impl Analyzer {
             ui.label(egui::RichText::new(crate::i18n::tr("Hier gibt es nichts zu zeigen.")).size(13.0).color(th.sub));
             return None;
         }
-        let row_h = 40.0;
+        let row_h = if cfg!(target_os = "android") { 48.0 } else { 40.0 };
         let mut hover = None;
         egui::ScrollArea::vertical().id_salt(("an_rows", self.view as u8)).auto_shrink([false, false]).show_rows(ui, row_h, rows.len(), |ui, range| {
             for r in &rows[range] {
@@ -709,7 +852,7 @@ impl Analyzer {
                     hover = r.id;
                 }
                 let p = ui.painter();
-                p.circle_filled(pos2(rr.left() + 12.0, rr.top() + 15.0), 4.5, r.color);
+                p.rect_filled(Rect::from_center_size(pos2(rr.left() + 12.0, rr.top() + 15.0), vec2(8.0, 8.0)), 2.0, r.color);
                 let right = fmt_size(r.size);
                 let rw = p.layout_no_wrap(right.clone(), FontId::proportional(12.5), th.text).size().x;
                 ui::paint_text(ui, rr.left() + 24.0, rr.top() + 15.0, &r.name, 13.0, th.text, rr.width() - 24.0 - rw - 18.0, false);
@@ -721,7 +864,8 @@ impl Analyzer {
                 ui::paint_text(ui, bar.right() + 10.0, bar.center().y, &r.meta, 11.0, th.sub, rr.right() - bar.right() - 18.0, false);
                 if let Some(id) = r.id {
                     let is_dir = t.nodes[id].is_dir;
-                    if resp.double_clicked() || (resp.clicked() && is_dir && self.view == View::Content) {
+                    let tap = cfg!(target_os = "android") && resp.clicked();
+                    if resp.double_clicked() || tap || (resp.clicked() && is_dir && self.view == View::Content) {
                         if is_dir && self.view != View::Empty {
                             self.pending_cur = Some(id);
                         } else {
@@ -760,35 +904,6 @@ impl Analyzer {
             self.confirm = Some(c);
         }
         out
-    }
-
-    fn crumbs(&mut self, ui: &mut egui::Ui, th: &Theme) {
-        let Some(t) = &self.tree else { return };
-        let mut chain = Vec::new();
-        let mut i = self.cur;
-        while i != NONE {
-            chain.push(i);
-            i = t.nodes[i].parent;
-        }
-        chain.reverse();
-        let mut go = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (k, &n) in chain.iter().enumerate() {
-                if k > 0 {
-                    ui.label(egui::RichText::new("›").size(13.0).color(th.sub));
-                }
-                let last = k + 1 == chain.len();
-                let name = if n == 0 { t.nodes[0].name.clone() } else { t.nodes[n].name.clone() };
-                let b = egui::Button::new(egui::RichText::new(name).size(12.5).color(if last { th.accent } else { th.sub })).frame(false);
-                if ui.add(b).clicked() && !last {
-                    go = Some(n);
-                }
-            }
-        });
-        if let Some(n) = go {
-            self.set_cur(n);
-        }
     }
 
     fn dups_ui(&mut self, ui: &mut egui::Ui, th: &Theme) -> Option<AnalyzeOut> {
@@ -880,18 +995,20 @@ impl Analyzer {
     fn chart_ui(&mut self, ui: &mut egui::Ui, th: &Theme, r: Rect) -> Option<AnalyzeOut> {
         let t = self.tree.as_ref()?;
         // Umschalter Ringe / Kacheln oben rechts
-        let sw = Rect::from_min_size(pos2(r.right() - 168.0, r.top()), vec2(168.0, 28.0));
-        ui.painter().rect(sw, ui::rad(14.0), th.field, Stroke::new(1.0, th.line));
+        let sw_w = r.width().min(168.0);
+        let sw = Rect::from_min_size(pos2(r.right() - sw_w, r.top()), vec2(sw_w, 28.0));
+        ui.painter().rect(sw, ui::rad(7.0), th.field, Stroke::new(1.0, th.line));
         for (k, (c, l)) in [(Chart::Rings, "Ringe"), (Chart::Tiles, "Kacheln")].into_iter().enumerate() {
-            let br = Rect::from_min_size(pos2(sw.left() + 2.0 + k as f32 * 82.0, sw.top() + 2.0), vec2(82.0, 24.0));
+            let bw = (sw.width() - 4.0) / 2.0;
+            let br = Rect::from_min_size(pos2(sw.left() + 2.0 + k as f32 * bw, sw.top() + 2.0), vec2(bw, 24.0));
             let resp = ui.interact(br, ui.id().with(("an_chart", k)), Sense::click());
             let on = self.chart == c;
             if on {
-                ui.painter().rect_filled(br, ui::rad(12.0), th.accent);
+                ui.painter().rect(br, ui::rad(5.0), th.panel, Stroke::new(1.0, th.line));
             } else if resp.hovered() {
-                ui.painter().rect_filled(br, ui::rad(12.0), th.hover);
+                ui.painter().rect_filled(br, ui::rad(5.0), th.hover);
             }
-            ui.painter().text(br.center(), Align2::CENTER_CENTER, crate::i18n::tr(l), FontId::proportional(12.5), if on { th.on_accent() } else { th.text });
+            ui.painter().text(br.center(), Align2::CENTER_CENTER, crate::i18n::tr(l), FontId::proportional(12.5), if on { th.text } else { th.sub });
             if resp.clicked() {
                 self.chart = c;
             }
@@ -1035,7 +1152,8 @@ enum Go {
     Open(usize),
 }
 
-const PALETTE: [(u8, u8, u8); 8] = [(56, 160, 245), (64, 200, 200), (90, 120, 235), (120, 210, 150), (150, 110, 230), (240, 170, 70), (230, 110, 130), (110, 170, 210)];
+// gedämpfte, gut unterscheidbare Töne (keine Neonfarben)
+const PALETTE: [(u8, u8, u8); 8] = [(84, 132, 196), (86, 158, 146), (196, 150, 84), (150, 118, 186), (184, 104, 112), (120, 156, 98), (102, 146, 178), (164, 124, 96)];
 
 fn palette(k: usize) -> Color32 {
     let (r, g, b) = PALETTE[k % PALETTE.len()];

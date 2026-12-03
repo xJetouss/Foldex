@@ -134,6 +134,10 @@ pub struct ImageEditor {
     zoom: f32,
     pan: Vec2,
     fit_next: bool,
+    /// Ansicht vom Nutzer gezoomt/verschoben? Dann bleibt sie beim Werkzeugwechsel (Handy: Leiste/Optionen
+    /// ändern die Größe der Zeichenfläche) erhalten; sonst wird an die neue Fläche angepasst.
+    user_view: bool,
+    last_canvas: Option<Vec2>,
     undo: Vec<RgbaImage>,
     redo: Vec<RgbaImage>,
     /// Pinsel: letzter Punkt; Formen/Auswahl/Zuschneiden: Startpunkt (Bildkoordinaten)
@@ -258,6 +262,8 @@ impl ImageEditor {
             zoom: 1.0,
             pan: Vec2::ZERO,
             fit_next: true,
+            user_view: false,
+            last_canvas: None,
             undo: Vec::new(),
             redo: Vec::new(),
             last: None,
@@ -424,6 +430,7 @@ impl ImageEditor {
         let k = ((canvas.width() - 40.0) / self.w as f32).min((canvas.height() - 40.0) / self.h as f32);
         self.zoom = k.clamp(0.02, 1.0);
         self.pan = Vec2::ZERO;
+        self.user_view = false;
     }
 
     fn rgba(c: Color32) -> [u8; 4] {
@@ -460,6 +467,12 @@ impl ImageEditor {
             (right, Rect::from_min_max(pos2(left.right(), top.bottom()), pos2(right.left(), status.top())))
         };
         ui.painter().rect_filled(rect, 0.0, th.panel);
+        // Größe der Zeichenfläche geändert (Optionen auf dem Handy ein/aus): angepasste Ansicht neu einpassen,
+        // eine gezoomte bleibt in ihrer Zoomstufe (die Bildmitte bleibt in der Mitte)
+        if self.last_canvas.is_some_and(|c| (c - canvas.size()).length() > 1.0) && !self.user_view {
+            self.fit_next = true;
+        }
+        self.last_canvas = Some(canvas.size());
         if self.fit_next {
             self.fit(canvas);
             self.fit_next = false;
@@ -500,6 +513,7 @@ impl ImageEditor {
                 if !phone && edicons::btn(ui, th, E::Actual, "Originalgröße 100 % (Strg+1)", true).clicked() {
                     self.zoom = 1.0;
                     self.pan = Vec2::ZERO;
+                    self.user_view = true;
                 }
                 sep(ui, th);
                 let mut op: Option<fn(&RgbaImage) -> RgbaImage> = None;
@@ -640,6 +654,7 @@ impl ImageEditor {
         } else if cmd && pressed(Key::Num1) {
             self.zoom = 1.0;
             self.pan = Vec2::ZERO;
+            self.user_view = true;
         } else if cmd && (pressed(Key::Plus) || pressed(Key::Equals)) {
             self.zoom_at(canvas, canvas.center(), 1.25);
         } else if cmd && pressed(Key::Minus) {
@@ -679,6 +694,7 @@ impl ImageEditor {
         self.zoom = (self.zoom * k).clamp(0.02, 32.0);
         let after = self.to_screen(canvas, before);
         self.pan += at - after;
+        self.user_view = true;
     }
 
     /// Handy: Werkzeuge in einer waagerechten Leiste (wischbar), Farbe und Knopf „Optionen“ rechts
@@ -699,7 +715,6 @@ impl ImageEditor {
                             } else {
                                 self.tool = *t;
                             }
-                            self.fit_next = true;
                         }
                     }
                 });
@@ -714,7 +729,6 @@ impl ImageEditor {
                 ui.color_edit_button_srgba(&mut self.color).on_hover_text(crate::i18n::tr("Farbe"));
                 if edicons::tool(ui, th, E::Sliders, self.phone_panel, "Optionen").clicked() {
                     self.phone_panel = !self.phone_panel;
-                    self.fit_next = true;
                 }
             });
         });
@@ -1099,6 +1113,7 @@ impl ImageEditor {
                 self.zoom_at(canvas, mt.start_pos, mt.zoom_delta);
             }
             self.pan += mt.translation_delta;
+            self.user_view = true;
         } else if self.pinch && !ui.input(|i| i.pointer.any_down() || i.any_touches()) {
             self.pinch = false;
         }
@@ -1108,6 +1123,7 @@ impl ImageEditor {
         let panning = self.tool == Tool::Move || space || mid;
         if panning && resp.dragged() {
             self.pan += resp.drag_delta();
+            self.user_view = true;
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if !panning {
             self.tool_input(&resp, canvas, shift);

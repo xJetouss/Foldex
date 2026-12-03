@@ -20,12 +20,53 @@ pub fn init(app: AndroidApp) {
 /// Zugriff auf alle Dateien fragen (ohne ihn sieht Foldex nur die eigenen App-Ordner).
 static GRANTED: AtomicBool = AtomicBool::new(false);
 
+static KB_CHANGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Höhe der Bildschirmtastatur in Pixeln (0, wenn sie zu ist). NativeActivity verkleinert das Fenster nicht,
+/// die Tastatur liegt einfach darüber – deshalb fragt Foldex die Einrückung selbst ab und lässt den Bereich frei.
+/// Kurz gepuffert, damit nicht jedes Bild JNI aufruft.
+pub fn ime_bottom(now: f64) -> f32 {
+    static CACHE: std::sync::Mutex<(f64, f32)> = std::sync::Mutex::new((-1.0, 0.0));
+    let changed = f64::from_bits(KB_CHANGED.load(Relaxed));
+    let animating = now - changed < 0.8;
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if !KEYBOARD.load(Relaxed) && !animating {
+        c.1 = 0.0;
+        return 0.0;
+    }
+    if c.0 >= 0.0 && now - c.0 < if animating { 0.05 } else { 0.4 } {
+        return c.1;
+    }
+    let v = with_env(|env, activity| {
+        let win = env.call_method(activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
+        let decor = env.call_method(&win, "getDecorView", "()Landroid/view/View;", &[])?.l()?;
+        let ins = env.call_method(&decor, "getRootWindowInsets", "()Landroid/view/WindowInsets;", &[])?.l()?;
+        if ins.is_null() {
+            return Ok(0.0);
+        }
+        let sdk = env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?;
+        if sdk >= 30 {
+            // WindowInsets.Type.ime() == 8
+            let i = env.call_method(&ins, "getInsets", "(I)Landroid/graphics/Insets;", &[JValue::Int(8)])?.l()?;
+            Ok(env.get_field(&i, "bottom", "I")?.i()? as f32)
+        } else {
+            Ok(env.call_method(&ins, "getSystemWindowInsetBottom", "()I", &[])?.i()? as f32)
+        }
+    })
+    .unwrap_or(0.0);
+    *c = (now, v);
+    v
+}
+
 /// Rückgabe `true`: der Zugriff auf alle Dateien wurde gerade erteilt (Ordner neu einlesen)
 pub fn frame(ctx: &eframe::egui::Context) -> bool {
     // nur-lesen-Textfelder (z. B. PDF-Text zum Markieren) brauchen keine Tastatur
     let readonly = ctx.memory(|m| m.focused()).is_some_and(|f| ctx.data(|d| d.get_temp::<bool>(f.with("fx_readonly")).unwrap_or(false)));
     let want = ctx.wants_keyboard_input() && !readonly;
     if want != KEYBOARD.swap(want, Relaxed) {
+        // während die Tastatur ein-/ausfährt öfter neu zeichnen (der freie Bereich ändert sich)
+        KB_CHANGED.store(ctx.input(|i| i.time).to_bits(), Relaxed);
+        ctx.request_repaint();
         if let Some(app) = APP.get() {
             if want {
                 app.show_soft_input(true);
@@ -40,6 +81,9 @@ pub fn frame(ctx: &eframe::egui::Context) -> bool {
         } else {
             let _ = request_all_files_access();
         }
+    }
+    if ctx.input(|i| i.time) - f64::from_bits(KB_CHANGED.load(Relaxed)) < 0.8 {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
     // bis der Zugriff da ist, gelegentlich nachsehen (der Nutzer kommt aus den Einstellungen zurück)
     if !GRANTED.load(Relaxed) {

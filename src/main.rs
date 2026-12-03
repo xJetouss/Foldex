@@ -1646,6 +1646,9 @@ struct App {
     zones: Vec<(Rect, Dest)>,
     zones_prev: Vec<(Rect, Dest)>,
     drop_target: Option<Dest>,
+    /// letzte Zeigerposition beim Ziehen: auf dem Handy ist die Position im Bild des Loslassens schon weg
+    /// (Finger gehoben) – ohne sie ging das Ablageziel verloren und nichts wurde verschoben
+    drag_last: Option<Pos2>,
     /// Ordner öffnen sich beim Ziehen nach kurzem Verweilen (wie unter macOS): Tabs und Dateilisten dieses
     /// und des vorigen Bildes sowie der Zielbereich, über dem gerade verweilt wird (seit wann)
     spring_zones: Vec<(Rect, Spring)>,
@@ -1906,6 +1909,7 @@ impl App {
             spring_prev: vec![],
             spring: None,
             drop_target: None,
+            drag_last: None,
             icons,
             jobs: vec![],
             status: String::new(),
@@ -4837,16 +4841,17 @@ fn dropdown(ui: &mut egui::Ui, resp: &egui::Response, id: Id, content: impl FnOn
 }
 
 fn tools_items(ui: &mut egui::Ui, acts: &mut Vec<Act>) {
-    if ui::menu_entry(ui, Some(Ic::Chart), "Ordner analysieren", "", true, false) {
+    ui.spacing_mut().item_spacing.y = 2.0;
+    if ui::menu_card(ui, Ic::Chart, "Ordner analysieren", "Was belegt Platz – Diagramm, Dateiarten, Alter") {
         acts.push(Act::Analyze(None));
     }
-    for (ic, label, t) in [
-        (Ic::Compare, "Ordner vergleichen", ToolTab::Compare),
-        (Ic::Copy, "Duplikate finden", ToolTab::Dups),
-        (Ic::Chart, "Speicherplatz analysieren", ToolTab::Space),
-        (Ic::Chart, "Große Dateien", ToolTab::Large),
+    for (ic, label, desc, t) in [
+        (Ic::Compare, "Ordner vergleichen", "Unterschiede zwischen zwei Ordnern", ToolTab::Compare),
+        (Ic::Copy, "Duplikate finden", "Gleiche Dateien aufspüren und aufräumen", ToolTab::Dups),
+        (Ic::Pc, "Speicherplatz", "Unterordner nach Größe sortiert", ToolTab::Space),
+        (Ic::Sort, "Große Dateien", "Die größten Dateien im Ordner", ToolTab::Large),
     ] {
-        if ui::menu_entry(ui, Some(ic), label, "", true, false) {
+        if ui::menu_card(ui, ic, label, desc) {
             acts.push(Act::Tools(t));
         }
     }
@@ -4860,12 +4865,21 @@ enum Arrow {
 }
 
 fn nav_button(ui: &mut egui::Ui, th: &Theme, a: Arrow, enabled: bool) -> bool {
+    nav_button_r(ui, th, a, enabled, false).clicked() && enabled
+}
+
+/// Wie `nav_button`, gibt aber die Antwort zurück (Ablageziel beim Ziehen); `target` hebt ihn hervor
+fn nav_button_r(ui: &mut egui::Ui, th: &Theme, a: Arrow, enabled: bool, target: bool) -> egui::Response {
     let (ic, tip) = match a {
-        Arrow::Left => (Ic::Back, "Zurück (Alt+←)"),
+        Arrow::Left => (Ic::Back, "Zurück (Alt+←) – Dateien hierher ziehen verschiebt sie in den vorigen Ordner"),
         Arrow::Right => (Ic::Forward, "Vorwärts (Alt+→)"),
-        Arrow::Up => (Ic::Up, "Übergeordneter Ordner (Alt+↑)"),
+        Arrow::Up => (Ic::Up, "Übergeordneter Ordner (Alt+↑) – Dateien hierher ziehen verschiebt sie eine Ebene höher"),
     };
-    enabled && ui::tool_btn(ui, th, ic, tip, enabled, false).clicked()
+    let r = ui::tool_btn(ui, th, ic, tip, enabled, target);
+    if target {
+        ui.painter().rect_stroke(r.rect, Rounding::same(crate::ui::rad(6.0)), Stroke::new(1.5, th.accent));
+    }
+    r
 }
 
 fn paint_chevron_right(p: &egui::Painter, c: egui::Pos2, col: Color32) {
@@ -4880,7 +4894,14 @@ impl App {
     fn frame_begin(&mut self, ctx: &egui::Context) {
         self.zones_prev = std::mem::take(&mut self.zones);
         self.spring_prev = std::mem::take(&mut self.spring_zones);
-        let pos = ctx.input(|i| i.pointer.latest_pos());
+        let latest = ctx.input(|i| i.pointer.latest_pos());
+        let dragging = self.drag.is_some();
+        if dragging && latest.is_some() {
+            self.drag_last = latest;
+        } else if !dragging {
+            self.drag_last = None;
+        }
+        let pos = latest.or(if dragging { self.drag_last } else { None });
         self.drop_target = pos.and_then(|p| {
             self.zones_prev
                 .iter()
@@ -7112,14 +7133,26 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(6.0);
-            if nav_button(ui, &th, Arrow::Left, !pn.back.is_empty()) {
+            // Zurück und Nach oben sind beim Ziehen auch Ablageziele (vorheriger bzw. übergeordneter Ordner)
+            let back_dir = pn.back.last().cloned().filter(|d| !d.as_os_str().is_empty());
+            let up_dir = pn.cwd.parent().map(Path::to_path_buf).filter(|d| !d.as_os_str().is_empty());
+            let is_target = |d: &Option<PathBuf>| self.drag.is_some() && d.as_ref().is_some_and(|d| self.drop_target.as_ref() == Some(&Dest::Dir(d.clone())));
+            let r = nav_button_r(ui, &th, Arrow::Left, !pn.back.is_empty(), is_target(&back_dir));
+            if r.clicked() && !pn.back.is_empty() {
                 acts.push(Act::Back);
+            }
+            if let Some(d) = back_dir.clone() {
+                self.zones.push((r.rect.expand(2.0), Dest::Dir(d)));
             }
             if nav_button(ui, &th, Arrow::Right, !pn.fwd.is_empty()) {
                 acts.push(Act::Forward);
             }
-            if nav_button(ui, &th, Arrow::Up, pn.cwd.parent().is_some()) {
+            let r = nav_button_r(ui, &th, Arrow::Up, up_dir.is_some(), is_target(&up_dir));
+            if r.clicked() && up_dir.is_some() {
                 acts.push(Act::Up);
+            }
+            if let Some(d) = up_dir.clone() {
+                self.zones.push((r.rect.expand(2.0), Dest::Dir(d)));
             }
             ui.add_space(4.0);
             let total = ui.available_width() - 8.0;
@@ -7174,14 +7207,14 @@ impl App {
         }
         segs.reverse();
         let font = FontId::proportional(14.0);
+        // lange Ordnernamen: höchstens 200 px je Teil (endet mit „…“), der letzte Teil nimmt den Rest
+        let n_segs = segs.len();
         let widths: Vec<f32> = segs
             .iter()
-            .map(|(l, _)| {
-                ui.painter()
-                    .layout_no_wrap(l.clone(), font.clone(), th.text)
-                    .size()
-                    .x
-                    + 16.0
+            .enumerate()
+            .map(|(k, (l, _))| {
+                let tw = ui.painter().layout_no_wrap(l.clone(), font.clone(), th.text).size().x;
+                (if k + 1 == n_segs { tw } else { tw.min(200.0) }) + 16.0
             })
             .collect();
         let avail = rect.width() - 16.0;
@@ -7196,7 +7229,8 @@ impl App {
             start -= 1;
         }
         let mut x = rect.left() + 8.0;
-        if start > 0 {
+        // sehr schmal: kein „…“ davor, der aktuelle Ordner bekommt den ganzen Platz
+        if start > 0 && avail > 140.0 {
             ui.painter().text(
                 pos2(x + 6.0, rect.center().y),
                 Align2::CENTER_CENTER,
@@ -7207,9 +7241,10 @@ impl App {
             x += 16.0;
         }
         for i in start..segs.len() {
+            let wi = if i + 1 == segs.len() { widths[i].min(rect.right() - 6.0 - x).max(30.0) } else { widths[i] };
             let r = Rect::from_min_size(
                 pos2(x, rect.top() + 4.0),
-                vec2(widths[i], rect.height() - 8.0),
+                vec2(wi, rect.height() - 8.0),
             );
             let sr = ui.interact(r, resp.id.with(("crumb", i)), Sense::click());
             let is_target =
@@ -7218,18 +7253,13 @@ impl App {
                 ui.painter()
                     .rect_filled(r, crate::ui::rad(4.0), if is_target { th.sel } else { th.hover });
             }
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                &segs[i].0,
-                font.clone(),
-                th.text,
-            );
+            ui::paint_text(ui, r.left() + 8.0, r.center().y, &segs[i].0, 14.0, th.text, r.width() - 15.0, false);
+            let sr = if r.width() < widths[i] - 1.0 { sr.on_hover_text(&segs[i].0) } else { sr };
             self.zones.push((r, Dest::Dir(segs[i].1.clone())));
             if sr.clicked() {
                 acts.push(Act::Go(segs[i].1.clone()));
             }
-            x += widths[i];
+            x += wi;
             if i + 1 < segs.len() {
                 paint_chevron_right(ui.painter(), pos2(x + 7.0, rect.center().y), th.sub);
                 x += 14.0;
@@ -7251,7 +7281,10 @@ impl App {
             [c + vec2(3.6, 3.6), c + vec2(8.0, 8.0)],
             Stroke::new(1.5, th.sub),
         );
-        let hint = if i18n::english() { format!("Search »{}«  (inhalt:word for file contents)", pn.title()) } else { format!("»{}« durchsuchen  (inhalt:wort für Dateiinhalte)", pn.title()) };
+        // lange Ordnernamen im Hinweis kürzen (sonst wird er mitten im Wort abgeschnitten)
+        let t = pn.title();
+        let t = if t.chars().count() > 22 { format!("{}…", t.chars().take(20).collect::<String>().trim_end()) } else { t };
+        let hint = if i18n::english() { format!("Search »{t}«  (inhalt:word for file contents)") } else { format!("»{t}« durchsuchen  (inhalt:wort für Dateiinhalte)") };
         let te = egui::TextEdit::singleline(&mut pn.query)
             .frame(false)
             .hint_text(hint)
@@ -9355,7 +9388,7 @@ impl App {
                         // Höhe aus der Zahl der Zeilen (Menüzeilen auf dem Handy: 44 px)
                         let rows = match which {
                             2 => 5 + backends.len(),
-                            3 => 7,
+                            3 => 9,
                             _ => 9,
                         };
                         let est = rows as f32 * 46.0 + 24.0;
@@ -9876,7 +9909,7 @@ impl App {
             acts.push(Act::GitView(pn.cwd.clone()));
         }
         ui.menu_button(crate::i18n::tr("Werkzeuge"), |ui| {
-            ui.set_min_width(250.0);
+            ui.set_min_width(300.0);
             tools_items(ui, acts);
         });
         if !android && menu_item(
@@ -10829,7 +10862,10 @@ impl App {
                             }
                             "tools" => {
                                 let r = ui::cmd_btn(ui, &th, Some(Ic::Tools), "Werkzeuge", true, true);
-                                dropdown(ui, &r, ui.id().with("dd_tools"), |ui| tools_items(ui, acts));
+                                dropdown(ui, &r, ui.id().with("dd_tools"), |ui| {
+                                    ui.set_min_width(320.0);
+                                    tools_items(ui, acts);
+                                });
                             }
                             "terminal" => {
                                 if ui::cmd_btn(ui, &th, Some(Ic::Terminal), "", true, false).on_hover_text(tip("Terminal hier öffnen", "term.new")).clicked() {
@@ -11300,13 +11336,11 @@ impl App {
             let galley = ui.fonts(|f| f.layout_job(job));
             ui.painter().with_clip_rect(name_rect.expand2(vec2(0.0, 3.0))).galley(pos2(name_rect.center().x, name_rect.top()), galley, color);
         } else {
-            ui.painter().with_clip_rect(name_rect).text(
-                pos2(name_rect.left(), rect.center().y),
-                Align2::LEFT_CENTER,
-                &*shown,
-                FontId::proportional(14.0),
-                color,
-            );
+            // lange Namen enden mit „…“ statt mitten im Buchstaben abgeschnitten zu werden
+            let mut job = egui::text::LayoutJob::simple_singleline(shown.to_string(), FontId::proportional(14.0), color);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(name_rect.width().max(8.0));
+            let g = ui.fonts(|f| f.layout_job(job));
+            ui.painter().with_clip_rect(name_rect.expand2(vec2(2.0, 0.0))).galley(pos2(name_rect.left(), rect.center().y - g.size().y / 2.0), g, color);
         }
         if mode == ViewMode::Details {
             let sub = FontId::proportional(13.0);
@@ -11506,13 +11540,7 @@ impl App {
                         pos2(ir.right() + 8.0, rect.top()),
                         pos2(folder_l - 4.0, rect.bottom()),
                     );
-                    ui.painter().with_clip_rect(nr).text(
-                        pos2(nr.left(), rect.center().y),
-                        Align2::LEFT_CENTER,
-                        &name,
-                        FontId::proportional(14.0),
-                        th.text,
-                    );
+                    text_trunc(ui.painter(), pos2(nr.left(), rect.center().y), &name, FontId::proportional(14.0), th.text, nr.width());
                     let parent = path
                         .parent()
                         .map(|p| p.display().to_string())
@@ -11524,22 +11552,10 @@ impl App {
                     match &snippet {
                         // Inhaltstreffer: Zeile und Ausschnitt statt des Ordners (Ordner im Tooltip)
                         Some((line, text)) => {
-                            ui.painter().with_clip_rect(fr).text(
-                                pos2(fr.left(), rect.center().y),
-                                Align2::LEFT_CENTER,
-                                format!("Z. {line}: {text}"),
-                                FontId::monospace(12.0),
-                                th.accent,
-                            );
+                            text_trunc(&ui.painter().with_clip_rect(fr), pos2(fr.left(), rect.center().y), &format!("Z. {line}: {text}"), FontId::monospace(12.0), th.accent, fr.width());
                         }
                         None => {
-                            ui.painter().with_clip_rect(fr).text(
-                                pos2(fr.left(), rect.center().y),
-                                Align2::LEFT_CENTER,
-                                &parent,
-                                FontId::proportional(13.0),
-                                th.sub,
-                            );
+                            text_trunc(&ui.painter().with_clip_rect(fr), pos2(fr.left(), rect.center().y), &parent, FontId::proportional(13.0), th.sub, fr.width());
                         }
                     }
                     let resp = if snippet.is_some() { resp.on_hover_text(&parent) } else { resp };
@@ -11880,13 +11896,18 @@ impl App {
             let mut act: Option<Act> = None;
             // feste Breite (Handy: Bildschirmbreite), lange Namen und Pfade umbrechen
             let w = (ctx.screen_rect().width() - 48.0).min(460.0);
+            let th = self.th;
             egui::Window::new(crate::i18n::tr("Eigenschaften"))
-                .open(&mut open)
+                .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .fixed_size([w, 0.0])
+                .frame(egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(crate::ui::rad(14.0))).inner_margin(Margin::same(14.0)))
                 .show(ctx, |ui| {
+                    if ui::win_head(ui, &th, "Eigenschaften") {
+                        open = false;
+                    }
                     let key_w = 84.0;
                     egui::Grid::new("props")
                         .num_columns(2)
@@ -13946,13 +13967,19 @@ impl App {
         let mut open = true;
         let mut close = false;
         let mut apply = false;
+        let rw = fit_w(ctx, 448.0) - 28.0;
         egui::Window::new(crate::i18n::tr("Auswahl nach Regeln"))
+            .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .open(&mut open)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(egui::Frame::window(&ctx.style()).fill(self.th.panel).rounding(Rounding::same(crate::ui::rad(14.0))).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
-                ui.set_width(420.0);
+                ui.set_width(rw);
+                let th = self.th;
+                if ui::win_head(ui, &th, "Auswahl nach Regeln") {
+                    open = false;
+                }
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.label(egui::RichText::new(crate::i18n::tr("Welche Dateien sollen ausgewählt werden?")).size(12.5).color(self.th.sub));
                 egui::ComboBox::from_id_salt("rule_kind").selected_text(w.kind.label()).width(ui.available_width()).show_ui(ui, |ui| {
@@ -14039,19 +14066,33 @@ impl App {
         let mut open = true;
         let mut start = false;
         let mut trash: Option<Vec<PathBuf>> = None;
-        egui::Window::new(crate::i18n::tr("Werkzeuge"))
+        let phone = narrow(ctx);
+        let scr = ctx.screen_rect();
+        let mut win = egui::Window::new(crate::i18n::tr("Werkzeuge"))
+            .id(Id::new("tools_win"))
+            .title_bar(false)
             .collapsible(false)
-            .resizable(true)
-            .open(&mut open)
-            .default_size([720.0, 520.0])
-            .min_size([480.0, 320.0])
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+            .frame(egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(crate::ui::rad(14.0))).inner_margin(Margin::same(12.0)));
+        win = if phone {
+            // Handy: fast der ganze Bildschirm, fest an Ort und Stelle
+            win.resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).fixed_size([scr.width() - 16.0, scr.height() - 80.0])
+        } else {
+            win.resizable(true).default_size([720.0, 520.0]).min_size([480.0, 320.0])
+        };
+        win.show(ctx, |ui| {
+                if phone {
+                    // Handy: ganze Fläche nutzen, auch solange noch kein Ergebnis da ist
+                    ui.set_min_size(vec2(scr.width() - 40.0, scr.height() - 104.0));
+                }
+                if ui::win_head(ui, &th, "Werkzeuge") {
+                    open = false;
+                }
+                egui::ScrollArea::horizontal().id_salt("tools_tabs").show(ui, |ui| ui.horizontal(|ui| {
                     for (t, ic, l) in [
                         (ToolTab::Compare, Ic::Compare, "Vergleichen"),
                         (ToolTab::Dups, Ic::Copy, "Duplikate"),
-                        (ToolTab::Space, Ic::Chart, "Speicherplatz"),
-                        (ToolTab::Large, Ic::Chart, "Große Dateien"),
+                        (ToolTab::Space, Ic::Pc, "Speicherplatz"),
+                        (ToolTab::Large, Ic::Sort, "Große Dateien"),
                     ] {
                         let r = ui::cmd_btn(ui, &th, Some(ic), l, w.task.is_none(), false);
                         if w.tab == t {
@@ -14062,12 +14103,18 @@ impl App {
                             w.result = None;
                         }
                     }
-                });
+                }));
                 ui.separator();
                 let path_row = |ui: &mut egui::Ui, label: &str, v: &mut String| {
+                    if phone {
+                        // Handy: Beschriftung über dem Feld, Feld über die ganze Breite
+                        ui.label(egui::RichText::new(crate::i18n::tr(label.trim())).size(12.5).color(th.sub));
+                        ui.add(egui::TextEdit::singleline(v).desired_width(ui.available_width()));
+                        return;
+                    }
                     ui.horizontal(|ui| {
-                        ui.label(label);
-                        ui.add(egui::TextEdit::singleline(v).desired_width(ui.available_width() - 110.0));
+                        ui.label(crate::i18n::tr(label.trim()));
+                        ui.add(egui::TextEdit::singleline(v).desired_width((ui.available_width() - 110.0).max(80.0)));
                         if ui.button(crate::i18n::tr("Wählen …")).clicked() {
                             if let Some(d) = rfd::FileDialog::new().set_directory(v.as_str()).pick_folder() {
                                 *v = d.display().to_string();
@@ -14194,7 +14241,7 @@ impl App {
                                 if resp.hovered() {
                                     ui.painter().rect_filled(r, crate::ui::rad(4.0), th.hover);
                                 }
-                                let bar_w = 140.0;
+                                let bar_w = if phone { 56.0 } else { 140.0 };
                                 let bar = Rect::from_min_size(pos2(r.right() - bar_w - 90.0, r.center().y - 4.0), vec2(bar_w, 8.0));
                                 ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
                                 ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar_w * (*sz as f32 / max as f32), 8.0)), 3.0, th.accent);
@@ -14961,7 +15008,11 @@ impl eframe::App for App {
             let (top, bottom) = android::bar_insets();
             let portrait = r.height() > r.width();
             r.min.y += top / ppp;
-            r.max.y -= bottom / ppp;
+            // offene Bildschirmtastatur: der Bereich darunter ist verdeckt – die App rückt darüber
+            // (sonst sieht man im KI-Chat und in anderen Feldern unten nicht, was man tippt)
+            let ime = android::ime_bottom(raw.time.unwrap_or(0.0));
+            r.max.y -= bottom.max(ime) / ppp;
+            r.max.y = r.max.y.max(r.min.y + 120.0);
             // Ecken: im Hochformat etwas Rand links/rechts, im Querformat mehr (Kamera-Ausschnitt, Rundung)
             let side = if portrait { 6.0 } else { (top / ppp).max(12.0) };
             r.min.x += side;

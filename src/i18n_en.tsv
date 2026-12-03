@@ -1010,3 +1010,31 @@ Downloads ansehen	View Downloads
 In Foldex öffnen	Open in Foldex
 Findet Dateien mit genau gleichem Inhalt (ab 64 KB): erst nach Größe, dann per SHA-256-Prüfsumme.	Finds files with exactly the same content (64 KB and up): first by size, then by SHA-256 checksum.
 Duplikate	Duplicates
+Was belegt Platz – Diagramm, Dateiarten, Alter	What takes up space – chart, file types, age
+Unterschiede zwischen zwei Ordnern	Differences between two folders
+Gleiche Dateien aufspüren und aufräumen	Find identical files and clean up
+Speicherplatz	Disk space
+Unterordner nach Größe sortiert	Subfolders sorted by size
+Die größten Dateien im Ordner	The largest files in the folder
+Scan abbrechen	Cancel scan
+Neu scannen (F5)	Rescan (F5)
+Anderen Ordner analysieren …	Analyze another folder …
+Wird gescannt …	Scanning …
+Übergeordneter Ordner (Alt+↑)	Parent folder (Alt+↑)
+Zurück (Alt+←) – Dateien hierher ziehen verschiebt sie in den vorigen Ordner	Back (Alt+←) – drag files here to move them to the previous folder
+Übergeordneter Ordner (Alt+↑) – Dateien hierher ziehen verschiebt sie eine Ebene höher	Parent folder (Alt+↑) – drag files here to move them one level up
+Als Kopie speichern	Save as copy
+Zuschneiden – nur die Auswahl behalten	Trim – keep only the selection
+Ausschneiden – Auswahl entfernen	Cut – remove the selection
+In der Wellenform ziehen = auswählen · Tippen = Abspielstelle · zwei Finger = zoomen	Drag in the waveform = select · tap = playhead · two fingers = zoom
+Bilder bearbeiten	Edit images
+Bild bearbeiten	Edit image
+Einblendung	Fade in
+Ausblendung	Fade out
+Alle Downloads	All downloads
+Vergleichen	Compare
+Ordner:	Folder:
+Links:	Left:
+Rechts:	Right:
+Links	Left
+Rechts	Right

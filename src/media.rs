@@ -1267,25 +1267,38 @@ impl Player {
         let (mut speed, mut quality) = (self.speed, self.quality);
         let (mut drag, mut custom) = (self.speed_drag, self.custom.take());
         let has_video = self.info.has_video;
-        let area = egui::Area::new(ui.id().with("pl_menu"))
-            .order(egui::Order::Tooltip)
-            .pivot(egui::Align2::RIGHT_BOTTOM)
-            .fixed_pos(pos2(anchor.right(), anchor.top() - 6.0))
-            .constrain(true)
-            .show(ui.ctx(), |ui| {
+        // Handy bzw. schmales Fenster: Blatt am unteren Rand über die ganze Breite, dahinter abgedunkelt
+        let scr = ui.ctx().screen_rect();
+        let sheet = TOUCH || scr.width() < 600.0;
+        let mut close_now = false;
+        if sheet {
+            ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.id().with("pl_menu_dim"))).rect_filled(scr, 0.0, Color32::from_black_alpha(110));
+        }
+        let pad = if TOUCH { 16.0 } else { 12.0 };
+        let menu_w = if sheet { (scr.width() - 16.0 - pad * 2.0).min(520.0) } else { 252.0 };
+        let area = egui::Area::new(ui.id().with("pl_menu")).order(egui::Order::Tooltip).constrain(true);
+        let area = if sheet {
+            area.pivot(egui::Align2::CENTER_BOTTOM).fixed_pos(pos2(scr.center().x, scr.bottom() - 8.0))
+        } else {
+            area.pivot(egui::Align2::RIGHT_BOTTOM).fixed_pos(pos2(anchor.right(), anchor.top() - 6.0))
+        };
+        let area = area.show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style())
                     .fill(th.panel)
                     .stroke(Stroke::new(1.0, th.line))
                     .rounding(crate::ui::rad(14.0))
-                    .inner_margin(egui::Margin::same(if TOUCH { 16.0 } else { 12.0 }))
+                    .inner_margin(egui::Margin::same(pad))
                     .show(ui, |ui| {
-                    ui.set_width(if TOUCH { 300.0 } else { 252.0 });
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    // Überschrift mit Zahnrad
+                    ui.set_width(menu_w);
+                    ui.spacing_mut().item_spacing = vec2(6.0, if sheet { 10.0 } else { 6.0 });
+                    // Überschrift mit Zahnrad (als Blatt mit Schließen-Knopf)
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                         gear_icon(ui.painter(), r, th.accent);
-                        ui.label(egui::RichText::new(crate::i18n::tr("Wiedergabe")).size(14.0).strong());
+                        ui.label(egui::RichText::new(crate::i18n::tr("Wiedergabe")).size(if sheet { 16.0 } else { 14.0 }).strong());
+                        if sheet {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| close_now = crate::ui::close_btn(ui, th).clicked());
+                        }
                     });
                     ui.add_space(2.0);
                     if has_video {
@@ -1337,7 +1350,7 @@ impl Player {
         self.set_speed(speed);
         // Klick daneben oder Esc schließt das Menü
         let (pressed, at, esc) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos(), i.key_pressed(egui::Key::Escape)));
-        if esc || (pressed && at.is_some_and(|p| !area.response.rect.contains(p) && !anchor.contains(p))) {
+        if close_now || esc || (pressed && at.is_some_and(|p| !area.response.rect.contains(p) && !anchor.contains(p))) {
             self.menu = false;
             self.speed_drag = None;
             self.custom = None;

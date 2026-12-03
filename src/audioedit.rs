@@ -296,28 +296,42 @@ impl AudioEditor {
             }
         }
         ui.painter().rect_filled(rect, 0.0, th.panel);
-        let inner = rect.shrink(14.0);
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        // Handy bzw. schmal: Knöpfe nur als Symbol, Zeilen umbrechen, Effekte untereinander und scrollbar
+        let phone = rect.width() < 600.0;
+        let inner = rect.shrink(if phone { 10.0 } else { 14.0 });
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+        child.set_clip_rect(rect.intersect(child.clip_rect()));
         let ui = &mut child;
         // Kopfzeile: Datei und Länge · Speichern, Speichern unter, Schließen
-        ui.horizontal(|ui| {
-            let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            ui.label(egui::RichText::new(name).size(15.0).strong());
-            if self.modified {
-                ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
+        let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), if phone { 44.0 } else { 34.0 }), egui::Sense::hover());
+        let mut right = ui.new_child(egui::UiBuilder::new().max_rect(hr).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        {
+            let ui = &mut right;
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if crate::ui::close_btn(ui, th).on_hover_text(crate::i18n::tr(if self.modified { "Schließen – ungespeicherte Änderungen gehen verloren" } else { "Schließen" })).clicked() {
+                self.player.pause();
+                out = Some(AudioOut::Close);
             }
-            ui.label(egui::RichText::new(format!("{}  →  {}", hms(self.info.duration), hms(self.st.total() / self.st.speed as f64))).color(th.sub))
-                .on_hover_text(crate::i18n::tr("Länge vorher → nachher"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if edicons::btn(ui, th, E::Close, if self.modified { "Schließen – ungespeicherte Änderungen gehen verloren" } else { "Schließen" }, true).clicked() {
-                    self.player.pause();
-                    out = Some(AudioOut::Close);
-                }
-                let busy = self.job.is_some();
-                if edicons::labeled(ui, th, E::SaveAs, "Speichern unter", "Als neue Datei (Format wählbar)", !busy, false).clicked() {
+            let busy = self.job.is_some();
+            let save_as = if phone {
+                edicons::btn(ui, th, E::SaveAs, if cfg!(target_os = "android") { "Als Kopie speichern" } else { "Speichern unter" }, !busy)
+            } else {
+                edicons::labeled(ui, th, E::SaveAs, if cfg!(target_os = "android") { "Als Kopie" } else { "Speichern unter" }, "Als neue Datei (Format wählbar)", !busy, false)
+            };
+            {
+                if save_as.clicked() {
                     let stem = self.path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    if let Some(p) = rfd::FileDialog::new()
+                    // Android: kein Speichern-Dialog – neue Datei neben dem Original
+                    if cfg!(target_os = "android") {
+                        let dir = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
+                        let mut k = 1;
+                        let mut dst = dir.join(format!("{stem} ({}).{}", crate::i18n::pick("bearbeitet", "edited"), self.format));
+                        while dst.exists() {
+                            k += 1;
+                            dst = dir.join(format!("{stem} ({} {k}).{}", crate::i18n::pick("bearbeitet", "edited"), self.format));
+                        }
+                        self.export(dst, false);
+                    } else if let Some(p) = rfd::FileDialog::new()
                         .set_directory(self.path.parent().unwrap_or(Path::new(".")))
                         .set_file_name(format!("{stem} (bearbeitet).{}", self.format))
                         .add_filter("Audio", &FORMATS.iter().map(|f| f.0).collect::<Vec<_>>())
@@ -326,25 +340,44 @@ impl AudioEditor {
                         self.export(p, false);
                     }
                 }
-                let same = crate::convert::ext_of(&self.path) == self.format;
-                if edicons::labeled(ui, th, E::Save, "Speichern", if same { "Datei überschreiben (Strg+S)" } else { "Anderes Format: „Speichern unter“" }, self.modified && same && !busy, true).clicked() {
-                    self.export(self.path.clone(), true);
-                }
-                if busy {
-                    ui.spinner();
+            }
+            let same = crate::convert::ext_of(&self.path) == self.format;
+            let tip = if same { "Datei überschreiben (Strg+S)" } else { "Anderes Format: „Speichern unter“" };
+            let save = if phone { edicons::btn(ui, th, E::Save, tip, self.modified && same && !busy) } else { edicons::labeled(ui, th, E::Save, "Speichern", tip, self.modified && same && !busy, true) };
+            if save.clicked() {
+                self.export(self.path.clone(), true);
+            }
+            if busy {
+                ui.spinner();
+                if !phone {
                     ui.label(egui::RichText::new(crate::i18n::tr("Wird gespeichert …")).color(th.sub));
                 }
-            });
-        });
+            }
+        }
+        // links: Name (lange Namen enden mit „…“), darunter bzw. daneben die Länge vorher → nachher
+        let used = right.min_rect();
+        let tw = ((if used.width() > 1.0 { used.left() } else { hr.right() }) - hr.left() - 12.0).max(40.0);
+        let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let name = if self.modified { format!("● {name}") } else { name };
+        let len = format!("{}  →  {}", hms(self.info.duration), hms(self.st.total() / self.st.speed as f64));
+        if phone {
+            crate::ui::paint_text(ui, hr.left(), hr.top() + 13.0, &name, 15.0, th.text, tw, false);
+            crate::ui::paint_text(ui, hr.left(), hr.bottom() - 9.0, &len, 12.0, th.sub, tw, false);
+        } else {
+            let nw = ui.fonts(|f| f.layout_no_wrap(name.clone(), egui::FontId::proportional(15.0), th.text)).size().x.min(tw - 120.0).max(40.0);
+            crate::ui::paint_text(ui, hr.left(), hr.center().y, &name, 15.0, th.text, nw, false);
+            crate::ui::paint_text(ui, hr.left() + nw + 12.0, hr.center().y, &len, 13.0, th.sub, tw - nw - 12.0, false);
+        }
+        ui.interact(Rect::from_min_size(hr.min, vec2(tw, hr.height())), ui.id().with("aud_name"), egui::Sense::hover()).on_hover_text(format!("{}\n{}", self.path.display(), crate::i18n::tr("Länge vorher → nachher")));
         ui.add_space(8.0);
         // Wellenform mit Zeitleiste
-        let wave_h = (ui.available_height() * 0.45).clamp(140.0, 360.0);
+        let wave_h = if phone { (ui.available_height() * 0.30).clamp(110.0, 240.0) } else { (ui.available_height() * 0.45).clamp(140.0, 360.0) };
         let (wr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), wave_h), egui::Sense::click_and_drag());
         self.wave_ui(ui, th, wr, &resp);
         ui.add_space(8.0);
-        // Transport und Bearbeiten
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+        // Transport und Bearbeiten (bricht auf schmalen Bildschirmen um)
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
             let playing = !self.player.is_paused();
             // großer runder Abspielknopf
             let (r, pr) = ui.allocate_exact_size(vec2(40.0, 40.0), egui::Sense::click());
@@ -362,16 +395,18 @@ impl AudioEditor {
             }
             ui.add_space(4.0);
             egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(egui::Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
-                ui.label(egui::RichText::new(format!("{}  /  {}", hms_ms(self.pos()), hms_ms(self.st.total()))).monospace().size(13.0));
+                ui.add(egui::Label::new(egui::RichText::new(format!("{}  /  {}", hms_ms(self.pos()), hms_ms(self.st.total()))).monospace().size(if phone { 12.0 } else { 13.0 })).extend());
             });
             vsep(ui, th);
             let has = self.sel.is_some_and(|s| s.1 - s.0 > 0.01);
-            if edicons::labeled(ui, th, E::Keep, "Zuschneiden", "Nur die Auswahl behalten", has, false).clicked() {
+            let keep = if phone { edicons::btn(ui, th, E::Keep, "Zuschneiden – nur die Auswahl behalten", has) } else { edicons::labeled(ui, th, E::Keep, "Zuschneiden", "Nur die Auswahl behalten", has, false) };
+            if keep.clicked() {
                 if let Some((a, b)) = self.sel {
                     self.edit(|s| s.keep(a, b));
                 }
             }
-            if edicons::labeled(ui, th, E::Cut, "Ausschneiden", "Auswahl entfernen (Entf)", has, false).clicked() {
+            let cut = if phone { edicons::btn(ui, th, E::Cut, "Ausschneiden – Auswahl entfernen", has) } else { edicons::labeled(ui, th, E::Cut, "Ausschneiden", "Auswahl entfernen (Entf)", has, false) };
+            if cut.clicked() {
                 if let Some((a, b)) = self.sel {
                     self.edit(|s| s.delete(a, b));
                 }
@@ -397,48 +432,85 @@ impl AudioEditor {
             }
         });
         ui.add_space(10.0);
-        // Effekte
+        // Effekte (scrollbar, damit auf kleinen Bildschirmen nichts unten herausfällt)
         let mut st = self.st.clone();
         let total = st.total();
+        let mut fmt = self.format.clone();
+        let mut bitrate = self.bitrate;
+        let msg = self.msg.clone();
+        egui::ScrollArea::vertical().id_salt("aud_fx_sc").auto_shrink([false, false]).show(ui, |ui| {
         edicons::heading(ui, th, E::Sliders, "Effekte");
         ui.add_space(4.0);
-        egui::Grid::new("aud_fx").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-            ui.label(crate::i18n::tr("Einblenden"));
+        // Handy: Beschriftung über dem Regler, Regler über die ganze Breite
+        let label_w = if phone { 0.0 } else { 120.0 };
+        ui.spacing_mut().slider_width = (ui.available_width() - label_w - 90.0).clamp(80.0, 360.0);
+        if phone {
+            ui.spacing_mut().interact_size.y = 30.0;
+        }
+        let row = |ui: &mut egui::Ui, label: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
+            if phone {
+                ui.label(egui::RichText::new(crate::i18n::tr(label)).size(12.5).color(th.sub));
+                add(ui);
+                ui.add_space(4.0);
+            } else {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(label_w, 22.0), egui::Sense::hover());
+                    crate::ui::paint_text(ui, r.left(), r.center().y, crate::i18n::tr(label), 13.5, th.text, label_w - 6.0, false);
+                    add(ui);
+                });
+            }
+        };
+        row(ui, "Einblendung", &mut |ui| {
             ui.add(egui::Slider::new(&mut st.fade_in, 0.0..=(total as f32 / 2.0).max(0.1)).suffix(" s"));
-            ui.end_row();
-            ui.label(crate::i18n::tr("Ausblenden"));
+        });
+        row(ui, "Ausblendung", &mut |ui| {
             ui.add(egui::Slider::new(&mut st.fade_out, 0.0..=(total as f32 / 2.0).max(0.1)).suffix(" s"));
-            ui.end_row();
-            ui.label(crate::i18n::tr("Lautstärke"));
+        });
+        row(ui, "Lautstärke", &mut |ui| {
             ui.add(egui::Slider::new(&mut st.gain_db, -30.0..=20.0).suffix(" dB"));
-            ui.end_row();
-            ui.label(crate::i18n::tr("Geschwindigkeit"));
+        });
+        row(ui, "Geschwindigkeit", &mut |ui| {
             ui.add(egui::Slider::new(&mut st.speed, 0.5..=2.0).suffix("×").fixed_decimals(2)).on_hover_text(crate::i18n::tr("Tonhöhe bleibt gleich (beim Speichern)"));
-            ui.end_row();
-            ui.label("");
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut st.normalize, crate::i18n::tr("Normalisieren")).on_hover_text(crate::i18n::tr("Gleichmäßige Lautheit (EBU R128, −16 LUFS)"));
-                ui.checkbox(&mut st.mono, crate::i18n::tr("Mono"));
-                ui.checkbox(&mut st.reverse, crate::i18n::tr("Rückwärts"));
-            });
-            ui.end_row();
-            ui.label(crate::i18n::tr("Format"));
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("aud_fmt").selected_text(FORMATS.iter().find(|f| f.0 == self.format).map_or("", |f| f.1)).show_ui(ui, |ui| {
+        });
+        ui.horizontal_wrapped(|ui| {
+            if !phone {
+                ui.add_space(label_w + 4.0);
+            }
+            ui.checkbox(&mut st.normalize, crate::i18n::tr("Normalisieren")).on_hover_text(crate::i18n::tr("Gleichmäßige Lautheit (EBU R128, −16 LUFS)"));
+            ui.checkbox(&mut st.mono, crate::i18n::tr("Mono"));
+            ui.checkbox(&mut st.reverse, crate::i18n::tr("Rückwärts"));
+        });
+        ui.add_space(4.0);
+        row(ui, "Format", &mut |ui| {
+            ui.horizontal_wrapped(|ui| {
+                egui::ComboBox::from_id_salt("aud_fmt").selected_text(FORMATS.iter().find(|f| f.0 == fmt).map_or("", |f| f.1)).show_ui(ui, |ui| {
                     for (e, n) in FORMATS {
-                        ui.selectable_value(&mut self.format, e.to_string(), *n);
+                        ui.selectable_value(&mut fmt, e.to_string(), *n);
                     }
                 });
-                if matches!(self.format.as_str(), "mp3" | "m4a" | "ogg" | "opus") {
-                    egui::ComboBox::from_id_salt("aud_br").selected_text(format!("{} kbit/s", self.bitrate)).show_ui(ui, |ui| {
+                if matches!(fmt.as_str(), "mp3" | "m4a" | "ogg" | "opus") {
+                    egui::ComboBox::from_id_salt("aud_br").selected_text(format!("{bitrate} kbit/s")).show_ui(ui, |ui| {
                         for b in [96, 128, 160, 192, 256, 320] {
-                            ui.selectable_value(&mut self.bitrate, b, format!("{b} kbit/s"));
+                            ui.selectable_value(&mut bitrate, b, format!("{b} kbit/s"));
                         }
                     });
                 }
             });
-            ui.end_row();
         });
+        if let Some((err, m)) = &msg {
+            ui.add_space(8.0);
+            ui.add(egui::Label::new(egui::RichText::new(m).color(if *err { th.danger } else { th.accent })).wrap());
+        }
+        ui.add_space(6.0);
+        let hint = if cfg!(target_os = "android") {
+            "In der Wellenform ziehen = auswählen · Tippen = Abspielstelle · zwei Finger = zoomen"
+        } else {
+            "In der Wellenform ziehen = auswählen · Klick = Abspielstelle · Mausrad = zoomen, Umschalt+Rad = verschieben · Leertaste spielt ab"
+        };
+        ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr(hint)).size(11.5).color(th.sub)).wrap());
+        });
+        self.format = fmt;
+        self.bitrate = bitrate;
         // Regler/Schalter: sofort wirksam, ein Rückgängig-Schritt je Zug (bis zum Loslassen)
         if st != self.st {
             if !self.fx_session {
@@ -452,12 +524,6 @@ impl AudioEditor {
         if !ui.input(|i| i.pointer.any_down()) {
             self.fx_session = false;
         }
-        if let Some((err, m)) = &self.msg {
-            ui.add_space(8.0);
-            ui.label(egui::RichText::new(m).color(if *err { th.danger } else { th.accent }));
-        }
-        ui.add_space(6.0);
-        ui.label(egui::RichText::new(crate::i18n::tr("In der Wellenform ziehen = auswählen · Klick = Abspielstelle · Mausrad = zoomen, Umschalt+Rad = verschieben · Leertaste spielt ab")).size(11.5).color(th.sub));
         self.keys(ui, &mut out);
         out
     }
@@ -525,7 +591,7 @@ impl AudioEditor {
         let to_x = |t: f64| w.left() + ((t - v0) / vl) as f32 * w.width();
         let to_t = |x: f32| (v0 + ((x - w.left()) / w.width()) as f64 * vl).clamp(0.0, total);
         // Zeitleiste
-        let step = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0].into_iter().find(|s| vl / s <= 12.0).unwrap_or(1200.0);
+        let step = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0].into_iter().find(|s| vl / s <= 12.0 && (r.width() as f64) / (vl / s) >= if *s < 1.0 { 64.0 } else { 46.0 }).unwrap_or(1200.0);
         let mut t = (v0 / step).ceil() * step;
         while t <= v0 + vl {
             let x = to_x(t);
