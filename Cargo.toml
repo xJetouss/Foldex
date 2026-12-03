@@ -1,6 +1,6 @@
 [package]
 name = "foldex"
-version = "0.9.17"
+version = "0.9.18"
 edition = "2021"
 description = "Foldex – schneller, RAM-sparsamer Datei-Explorer"
 
