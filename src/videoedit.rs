@@ -575,12 +575,25 @@ impl VideoEditor {
         ui.painter().rect_filled(rect, 0.0, th.panel);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(14.0)));
         let ui = &mut child;
-        // Kopfzeile
+        // Kopfzeile – auf dem Handy steht der (gekürzte) Name in einer eigenen Zeile, damit nichts über den Rand ragt
+        let phone_head = rect.width() < 600.0;
+        let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        if phone_head {
+            ui.horizontal(|ui| {
+                let w = ui.available_width() - if self.modified { 22.0 } else { 0.0 };
+                crate::ui::name_label(ui, egui::RichText::new(&name).size(15.0).strong(), w);
+                if self.modified {
+                    ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
+                }
+            });
+        }
         ui.horizontal(|ui| {
-            let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            ui.label(egui::RichText::new(name).size(15.0).strong());
-            if self.modified {
-                ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
+            if !phone_head {
+                let w = (ui.available_width() - 470.0).max(90.0);
+                crate::ui::name_label(ui, egui::RichText::new(&name).size(15.0).strong(), w);
+                if self.modified {
+                    ui.label(egui::RichText::new("●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
+                }
             }
             ui.label(egui::RichText::new(format!("{}  ›  {}", hms(self.info.duration), hms(self.st.total() / self.st.speed as f64 + self.st.clips.iter().map(|c| c.dur).sum::<f64>()))).color(th.sub)).on_hover_text(crate::i18n::tr("Länge vorher → nachher"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -627,7 +640,10 @@ impl VideoEditor {
         let avail_h = ui.available_height();
         let auto_h = if phone { (avail_h * 0.34).max(140.0) } else { (avail_h * 0.58).max(160.0) };
         let video_h = self.video_h.unwrap_or(auto_h).clamp(100.0, (avail_h - 160.0).max(100.0));
-        let (vr, _) = ui.allocate_exact_size(vec2(ui.available_width(), video_h), egui::Sense::hover());
+        // feste Breite (Fensterbreite), damit das Video auch dann mittig sitzt, wenn eine Zeile darüber zu breit wurde
+        let inner = rect.shrink(14.0);
+        let vr = Rect::from_min_size(pos2(inner.left(), ui.cursor().top()), vec2(inner.width(), video_h));
+        ui.allocate_rect(vr, egui::Sense::hover());
         let a = self.player.aspect();
         let (w, h) = if vr.width() / vr.height() > a { (vr.height() * a, vr.height()) } else { (vr.width(), vr.width() / a) };
         let vbox = Rect::from_center_size(vr.center(), vec2(w, h));
@@ -862,7 +878,8 @@ impl VideoEditor {
         let mut drop_clip: Option<usize> = None;
         for (k, c) in st.clips.iter().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(format!("+ {}  ·  {}", c.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), hms(c.dur))).color(th.sub));
+                let w = ui.available_width() - 40.0;
+                crate::ui::name_label(ui, egui::RichText::new(format!("+ {}  ·  {}", c.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), hms(c.dur))).color(th.sub), w);
                 if edicons::btn(ui, th, E::Close, "Clip entfernen", true).clicked() {
                     drop_clip = Some(k);
                 }

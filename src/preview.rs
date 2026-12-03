@@ -89,7 +89,7 @@ pub struct Preview {
 
 impl Default for Preview {
     fn default() -> Self {
-        Preview { target: None, rx: None, alpha: false, ocr_due: None, stage: None, show_details: false, fit_k: 1.0, orig_w: 1.0, info_rx: None, data: None, tex: None, info: Vec::new(), md_source: false, player: None, volume: 0.8, hot: false, hl: None, wave: None, pip_out: false, pdf: None, code: crate::codeedit::CodeEdit::new(""), edit: None, big: false, ocr: None, img_edit: None, aud_edit: None, vid_edit: None, img_zoom: None, want_editor: false, img_pan: Vec2::ZERO, note: Arc::default() }
+        Preview { target: None, rx: None, alpha: false, ocr_due: None, stage: None, show_details: std::env::var_os("FOLDEX_SHOT_DETAILS").is_some(), fit_k: 1.0, orig_w: 1.0, info_rx: None, data: None, tex: None, info: Vec::new(), md_source: false, player: None, volume: 0.8, hot: false, hl: None, wave: None, pip_out: false, pdf: None, code: crate::codeedit::CodeEdit::new(""), edit: None, big: false, ocr: None, img_edit: None, aud_edit: None, vid_edit: None, img_zoom: None, want_editor: false, img_pan: Vec2::ZERO, note: Arc::default() }
     }
 }
 
@@ -1065,7 +1065,8 @@ impl Preview {
                 let is_dir = crate::fsx::is_dir(&p);
                 let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
                 icons.paint(ui.painter(), r, if is_dir { IconKind::Dir } else { IconKind::File }, &name, ext_buf(&name).as_str(), false, || p.clone());
-                ui.add(egui::Label::new(egui::RichText::new(&name).size(15.0).strong()).wrap());
+                let w = ui.available_width();
+                crate::ui::name_label(ui, egui::RichText::new(&name).size(15.0).strong(), w);
             });
             ui.add_space(4.0);
             egui::Grid::new("pv_info").num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
@@ -1351,7 +1352,8 @@ impl Preview {
             }
         }
         ui.add_space(12.0);
-        ui.add(egui::Label::new(egui::RichText::new(&v.title).size(16.0).strong().color(th.text)).wrap());
+        let w = ui.available_width();
+        crate::ui::name_label(ui, egui::RichText::new(&v.title).size(16.0).strong().color(th.text), w);
         if !v.byline.is_empty() {
             ui.add(egui::Label::new(egui::RichText::new(&v.byline).size(12.5).color(th.text.gamma_multiply(0.75))).wrap());
         }
@@ -1515,7 +1517,10 @@ impl Preview {
         }
         // Details auf schmalen Bildschirmen: Blatt von unten über dem Inhalt (mit eigenem Schließen-Knopf)
         if self.show_details && side.is_none() {
-            let h = (body.height() * 0.6).max(160.0).min(body.height());
+            // so hoch wie der Inhalt (Kopfzeile + Zeilen), höchstens 60 % der Fläche
+            let row = if media::TOUCH { 34.0 } else { 26.0 };
+            let want = 24.0 + 34.0 + 6.0 + self.info.len().max(1) as f32 * row + 8.0;
+            let h = want.min(body.height() * 0.6).max(160.0).min(body.height());
             let sr = Rect::from_min_max(pos2(body.left(), body.bottom() - h), body.max);
             // fängt Klicks und Wischen ab, damit darunter nichts reagiert
             ui.interact(sr, ui.id().with("pv_det_sheet"), egui::Sense::click_and_drag());
@@ -1524,9 +1529,11 @@ impl Preview {
             su.set_clip_rect(sr.intersect(ui.clip_rect()));
             let mut close = false;
             su.horizontal(|ui| {
+                ui.label(egui::RichText::new(crate::i18n::tr("Details")).size(15.0).strong().color(th.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| close = crate::ui::close_btn(ui, th).clicked());
             });
-            egui::ScrollArea::vertical().id_salt("pv_det_sc").auto_shrink([false, false]).show(&mut su, |ui| self.details_list(ui, th));
+            su.add_space(6.0);
+            egui::ScrollArea::vertical().id_salt("pv_det_sc").auto_shrink([false, false]).show(&mut su, |ui| self.details_rows(ui, th));
             if close {
                 self.show_details = false;
             }
@@ -1815,13 +1822,44 @@ impl Preview {
     fn details_list(&self, ui: &mut egui::Ui, th: &Theme) {
         ui.label(egui::RichText::new(crate::i18n::tr("Details")).size(12.5).strong().color(th.text));
         ui.add_space(6.0);
-        egui::Grid::new("pv_info").num_columns(2).min_col_width(78.0).spacing([12.0, 6.0]).show(ui, |ui| {
-            for (k, v) in &self.info {
-                ui.label(egui::RichText::new(crate::i18n::tr(k)).size(12.0).color(th.sub));
-                ui.add(egui::Label::new(egui::RichText::new(v).size(12.0).color(th.text)).wrap());
-                ui.end_row();
+        self.details_rows(ui, th);
+    }
+
+    /// Zeilen „Schlüssel – Wert“: Schlüsselspalte so breit wie der längste Schlüssel (höchstens 40 %),
+    /// Werte umbrechen an Wortgrenzen, nie Buchstabe für Buchstabe
+    fn details_rows(&self, ui: &mut egui::Ui, th: &Theme) {
+        let w = ui.available_width().max(120.0);
+        let fs = if media::TOUCH { 13.5 } else { 12.0 };
+        let font = egui::FontId::proportional(fs);
+        let key_w = ui.fonts(|f| self.info.iter().map(|(k, _)| f.layout_no_wrap(crate::i18n::tr(k).to_string(), font.clone(), th.sub).size().x).fold(0.0, f32::max)).min(w * 0.4).max(56.0);
+        let gap = 14.0;
+        let val_w = (w - key_w - gap).max(60.0);
+        let pad = if media::TOUCH { 8.0 } else { 5.0 };
+        for (i, (k, v)) in self.info.iter().enumerate() {
+            let kg = ui.fonts(|f| {
+                let mut job = egui::text::LayoutJob::simple_singleline(crate::i18n::tr(k).to_string(), font.clone(), th.sub);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(key_w);
+                f.layout_job(job)
+            });
+            let vg = ui.fonts(|f| {
+                let mut job = egui::text::LayoutJob::simple(v.clone(), font.clone(), th.text, val_w);
+                job.wrap.max_rows = 4;
+                job.wrap.break_anywhere = false;
+                f.layout_job(job)
+            });
+            let h = kg.size().y.max(vg.size().y) + pad * 2.0;
+            let (r, resp) = ui.allocate_exact_size(vec2(w, h), egui::Sense::click());
+            if i > 0 {
+                ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, th.line.gamma_multiply(0.6)));
             }
-        });
+            ui.painter().galley(pos2(r.left(), r.top() + pad), kg, th.sub);
+            ui.painter().galley(pos2(r.left() + key_w + gap, r.top() + pad), vg, th.text);
+            // Wert kopieren: lange Werte (Pfade) sind gekürzt, der Tooltip zeigt sie ganz
+            let resp = resp.on_hover_text(v.as_str());
+            if resp.secondary_clicked() || resp.long_touched() {
+                ui.ctx().copy_text(v.clone());
+            }
+        }
     }
 }
 

@@ -484,7 +484,8 @@ impl ImageEditor {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 if !phone {
                     let name = self.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    ui.label(egui::RichText::new(name).strong());
+                    let w = (ui.available_width() * 0.3).clamp(80.0, 320.0);
+                    crate::ui::name_label(ui, egui::RichText::new(name).strong(), w);
                     if self.modified {
                         ui.label(egui::RichText::new(" ●").color(th.accent)).on_hover_text(crate::i18n::tr("Ungespeicherte Änderungen"));
                     }

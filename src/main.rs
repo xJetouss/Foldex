@@ -523,6 +523,10 @@ enum Spring {
     Tab(usize),
     /// Dateiliste mit diesem Ordner (wird dort geöffnet)
     Pane(PathBuf),
+    /// Zurück-Pfeil der Liste mit diesem Ordner
+    Back(PathBuf),
+    /// Nach-oben-Pfeil der Liste mit diesem Ordner
+    Up(PathBuf),
 }
 
 #[derive(Clone, PartialEq)]
@@ -4056,6 +4060,14 @@ impl App {
                 };
                 match &mut self.tools {
                     Some(w) => {
+                        if w.tab != tab {
+                            // anderes Werkzeug: frisches Fenster (laufender Auftrag wird abgebrochen)
+                            if let Some(t) = w.task.take() {
+                                t.cancel.store(true, Relaxed);
+                            }
+                            w.result = None;
+                            w.marked.clear();
+                        }
                         w.tab = tab;
                         if w.task.is_none() {
                             w.a = cwd.display().to_string();
@@ -7143,6 +7155,7 @@ impl App {
             }
             if let Some(d) = back_dir.clone() {
                 self.zones.push((r.rect.expand(2.0), Dest::Dir(d)));
+                self.spring_zones.push((r.rect.expand(2.0), Spring::Back(pn.cwd.clone())));
             }
             if nav_button(ui, &th, Arrow::Right, !pn.fwd.is_empty()) {
                 acts.push(Act::Forward);
@@ -7153,6 +7166,7 @@ impl App {
             }
             if let Some(d) = up_dir.clone() {
                 self.zones.push((r.rect.expand(2.0), Dest::Dir(d)));
+                self.spring_zones.push((r.rect.expand(2.0), Spring::Up(pn.cwd.clone())));
             }
             ui.add_space(4.0);
             let total = ui.available_width() - 8.0;
@@ -7281,10 +7295,29 @@ impl App {
             [c + vec2(3.6, 3.6), c + vec2(8.0, 8.0)],
             Stroke::new(1.5, th.sub),
         );
-        // lange Ordnernamen im Hinweis kürzen (sonst wird er mitten im Wort abgeschnitten)
-        let t = pn.title();
-        let t = if t.chars().count() > 22 { format!("{}…", t.chars().take(20).collect::<String>().trim_end()) } else { t };
-        let hint = if i18n::english() { format!("Search »{t}«  (inhalt:word for file contents)") } else { format!("»{t}« durchsuchen  (inhalt:wort für Dateiinhalte)") };
+        // Hinweis passend zur Breite: erst ohne den Zusatz „inhalt:…“, dann den Ordnernamen mit „…“ kürzen
+        let room = w - 42.0;
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let fits = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), font.clone(), th.sub).size().x) <= room;
+        let full_t = pn.title();
+        let with = |t: &str, extra: bool| match (i18n::english(), extra) {
+            (true, true) => format!("Search »{t}«  (inhalt:word for file contents)"),
+            (false, true) => format!("»{t}« durchsuchen  (inhalt:wort für Dateiinhalte)"),
+            (true, false) => format!("Search »{t}«"),
+            (false, false) => format!("»{t}« durchsuchen"),
+        };
+        let hint = if fits(&with(&full_t, true)) {
+            with(&full_t, true)
+        } else {
+            let chars: Vec<char> = full_t.chars().collect();
+            let mut n = chars.len();
+            let mut h = with(&full_t, false);
+            while !fits(&h) && n > 1 {
+                n -= 1;
+                h = with(&format!("{}…", chars[..n].iter().collect::<String>().trim_end()), false);
+            }
+            if fits(&h) { h } else { i18n::pick("Suchen …", "Search …").to_string() }
+        };
         let te = egui::TextEdit::singleline(&mut pn.query)
             .frame(false)
             .hint_text(hint)
@@ -7507,7 +7540,8 @@ impl App {
                     let fname = h.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let fr = egui::Frame::none().fill(th.field).rounding(crate::ui::rad(6.0)).inner_margin(Margin::same(8.0)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(egui::RichText::new(&fname).strong());
+                        let w = ui.available_width();
+                        ui::name_label(ui, egui::RichText::new(&fname).strong(), w);
                         ui.label(egui::RichText::new(format!("{} {}", i18n::pick("Passt, weil:", "Matches because:"), h.why)).size(12.0).color(th.accent));
                         if !h.snippet.is_empty() {
                             ui.label(egui::RichText::new(&h.snippet).size(12.0).color(th.sub).italics());
@@ -14068,144 +14102,183 @@ impl App {
         let mut trash: Option<Vec<PathBuf>> = None;
         let phone = narrow(ctx);
         let scr = ctx.screen_rect();
-        let mut win = egui::Window::new(crate::i18n::tr("Werkzeuge"))
-            .id(Id::new("tools_win"))
+        let (t_ic, t_title, t_desc) = tool_meta(w.tab);
+        // nur für Bildschirmfotos: FOLDEX_SHOT_TOOLRUN=<rechter Ordner bzw. 1> startet das Werkzeug einmal
+        if std::env::var_os("FOLDEX_SHOT").is_some() && w.task.is_none() && w.result.is_none() {
+            static RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if let Ok(b) = std::env::var("FOLDEX_SHOT_TOOLRUN") {
+                if !RUN.swap(true, Relaxed) {
+                    if b != "1" {
+                        w.b = b;
+                    }
+                    start = true;
+                }
+            }
+        }
+        let mut win = egui::Window::new(crate::i18n::tr(t_title))
+            .id(Id::new("tools_win2"))
             .title_bar(false)
             .collapsible(false)
-            .frame(egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(crate::ui::rad(14.0))).inner_margin(Margin::same(12.0)));
+            .frame(egui::Frame::window(&ctx.style()).fill(th.panel).rounding(Rounding::same(crate::ui::rad(14.0))).inner_margin(Margin::same(if phone { 14.0 } else { 16.0 })));
         win = if phone {
             // Handy: fast der ganze Bildschirm, fest an Ort und Stelle
             win.resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).fixed_size([scr.width() - 16.0, scr.height() - 80.0])
         } else {
-            win.resizable(true).default_size([720.0, 520.0]).min_size([480.0, 320.0])
+            win.resizable(true).default_size([680.0, 540.0]).min_size([460.0, 340.0]).max_width(scr.width() - 24.0).default_pos(scr.center() - vec2(340.0, 290.0))
         };
         win.show(ctx, |ui| {
-                if phone {
-                    // Handy: ganze Fläche nutzen, auch solange noch kein Ergebnis da ist
-                    ui.set_min_size(vec2(scr.width() - 40.0, scr.height() - 104.0));
-                }
-                if ui::win_head(ui, &th, "Werkzeuge") {
-                    open = false;
-                }
-                egui::ScrollArea::horizontal().id_salt("tools_tabs").show(ui, |ui| ui.horizontal(|ui| {
-                    for (t, ic, l) in [
-                        (ToolTab::Compare, Ic::Compare, "Vergleichen"),
-                        (ToolTab::Dups, Ic::Copy, "Duplikate"),
-                        (ToolTab::Space, Ic::Pc, "Speicherplatz"),
-                        (ToolTab::Large, Ic::Sort, "Große Dateien"),
-                    ] {
-                        let r = ui::cmd_btn(ui, &th, Some(ic), l, w.task.is_none(), false);
-                        if w.tab == t {
-                            ui.painter().rect_filled(Rect::from_min_size(r.rect.left_bottom() - vec2(-10.0, 2.0), vec2(r.rect.width() - 20.0, 2.0)), 1.0, th.accent);
+            if phone {
+                // Handy: ganze Fläche nutzen, auch solange noch kein Ergebnis da ist
+                ui.set_min_size(vec2(scr.width() - 44.0, scr.height() - 108.0));
+            }
+            // Kopf: Symbol, Name und Zweck des Werkzeugs – jedes Werkzeug ist ein eigenes Fenster
+            if ui::win_head_ic(ui, &th, t_ic, t_title, t_desc) {
+                open = false;
+            }
+            ui.add_space(10.0);
+            // Eingaben auf einer ruhigen Karte
+            let busy = w.task.is_some();
+            egui::Frame::none().fill(th.field).stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(10.0))).inner_margin(Margin::same(12.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.add_enabled_ui(!busy, |ui| {
+                    match w.tab {
+                        ToolTab::Compare => {
+                            tool_folder_field(ui, &th, "Links:", &mut w.a);
+                            ui.add_space(4.0);
+                            tool_folder_field(ui, &th, "Rechts:", &mut w.b);
+                            ui.add_space(2.0);
+                            ui.checkbox(&mut w.content, crate::i18n::tr("Inhalt vergleichen (langsamer, statt Größe + Änderungszeit)"));
                         }
-                        if r.clicked() && w.tab != t {
-                            w.tab = t;
-                            w.result = None;
+                        ToolTab::Dups => {
+                            tool_folder_field(ui, &th, "Ordner:", &mut w.a);
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(crate::i18n::tr("Nur Dateien ab")).color(th.sub));
+                                ui.add(egui::TextEdit::singleline(&mut w.min_size).desired_width(80.0));
+                            });
                         }
+                        ToolTab::Space | ToolTab::Large => tool_folder_field(ui, &th, "Ordner:", &mut w.a),
                     }
-                }));
-                ui.separator();
-                let path_row = |ui: &mut egui::Ui, label: &str, v: &mut String| {
-                    if phone {
-                        // Handy: Beschriftung über dem Feld, Feld über die ganze Breite
-                        ui.label(egui::RichText::new(crate::i18n::tr(label.trim())).size(12.5).color(th.sub));
-                        ui.add(egui::TextEdit::singleline(v).desired_width(ui.available_width()));
-                        return;
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label(crate::i18n::tr(label.trim()));
-                        ui.add(egui::TextEdit::singleline(v).desired_width((ui.available_width() - 110.0).max(80.0)));
-                        if ui.button(crate::i18n::tr("Wählen …")).clicked() {
-                            if let Some(d) = rfd::FileDialog::new().set_directory(v.as_str()).pick_folder() {
-                                *v = d.display().to_string();
-                            }
-                        }
-                    });
-                };
-                match w.tab {
-                    ToolTab::Compare => {
-                        path_row(ui, "Links: ", &mut w.a);
-                        path_row(ui, "Rechts:", &mut w.b);
-                        ui.checkbox(&mut w.content, crate::i18n::tr("Inhalt vergleichen (langsamer, statt Größe + Änderungszeit)"));
-                    }
-                    ToolTab::Dups => {
-                        path_row(ui, "Ordner:", &mut w.a);
+                });
+                ui.add_space(6.0);
+                // Starten bzw. Fortschritt mit Abbrechen
+                match &w.task {
+                    Some(t) => {
                         ui.horizontal(|ui| {
-                            ui.label(crate::i18n::tr("Nur Dateien ab"));
-                            ui.add(egui::TextEdit::singleline(&mut w.min_size).desired_width(80.0));
-                        });
-                    }
-                    ToolTab::Space | ToolTab::Large => path_row(ui, "Ordner:", &mut w.a),
-                }
-                ui.horizontal(|ui| {
-                    match &w.task {
-                        Some(t) => {
+                            ui.set_min_height(if phone { 44.0 } else { 32.0 });
                             ui.spinner();
-                            ui.label(format!("{} … {} Dateien geprüft", t.label, t.progress.load(Relaxed)));
+                            let n = t.progress.load(Relaxed);
+                            let txt = if crate::i18n::english() { format!("{} … {n} files checked", crate::i18n::tr(&t.label)) } else { format!("{} … {n} Dateien geprüft", t.label) };
+                            let tw = (ui.available_width() - 110.0).max(60.0);
+                            ui::name_label(ui, egui::RichText::new(txt).color(th.sub), tw);
+                            ui.add_space((ui.available_width() - 100.0).max(0.0));
                             if ui.button(crate::i18n::tr("Abbrechen")).clicked() {
                                 t.cancel.store(true, Relaxed);
                             }
-                        }
-                        None => {
-                            if ui.button(egui::RichText::new(crate::i18n::tr("Starten")).strong()).clicked() {
-                                start = true;
-                            }
-                        }
-                    }
-                });
-                ui.separator();
-                match &w.result {
-                    None => {}
-                    Some(tools::Output::Error(e)) => {
-                        ui.label(egui::RichText::new(e).color(th.danger));
-                    }
-                    Some(tools::Output::Compare(v)) => {
-                        let (l, r, d) = v.iter().fold((0, 0, 0), |a, x| match x.kind {
-                            tools::DiffKind::OnlyLeft => (a.0 + 1, a.1, a.2),
-                            tools::DiffKind::OnlyRight => (a.0, a.1 + 1, a.2),
-                            tools::DiffKind::Different => (a.0, a.1, a.2 + 1),
-                        });
-                        ui.label(format!("{l} nur links · {r} nur rechts · {d} unterschiedlich"));
-                        if v.is_empty() {
-                            ui.label(egui::RichText::new(crate::i18n::tr("Beide Ordner sind gleich.")).color(th.sub));
-                        }
-                        let a = PathBuf::from(&w.a);
-                        let b = PathBuf::from(&w.b);
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 24.0, v.len(), |ui, range| {
-                            for x in &v[range] {
-                                let (tag, col) = match x.kind {
-                                    tools::DiffKind::OnlyLeft => ("nur links", th.accent),
-                                    tools::DiffKind::OnlyRight => ("nur rechts", gitui::status_color(git::St::Added, &th)),
-                                    tools::DiffKind::Different => ("anders", gitui::status_color(git::St::Modified, &th)),
-                                };
-                                ui.horizontal(|ui| {
-                                    ui.add_sized([80.0, 22.0], egui::Label::new(egui::RichText::new(tag).size(12.0).color(col)));
-                                    let sz = |s: Option<(u64, i64)>| s.map_or("–".into(), |s| human(s.0));
-                                    let r = ui.add(egui::Label::new(x.rel.display().to_string()).truncate().sense(Sense::click()));
-                                    r.clone().on_hover_text(format!("links: {}   rechts: {}", sz(x.left), sz(x.right)));
-                                    if r.double_clicked() {
-                                        let base = if x.kind == tools::DiffKind::OnlyRight { &b } else { &a };
-                                        acts.push(Act::Reveal(base.join(&x.rel)));
-                                    }
-                                });
-                            }
                         });
                     }
-                    Some(tools::Output::Dups(groups)) => {
-                        let waste: u64 = groups.iter().map(|g| g.size * (g.files.len() as u64 - 1)).sum();
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{} Gruppen · {} belegt durch Kopien", groups.len(), human(waste)));
-                            if ui.button(crate::i18n::tr("Alle Kopien markieren")).on_hover_text(crate::i18n::tr("Je Gruppe bleibt die erste Datei erhalten")).clicked() {
-                                w.marked = groups.iter().flat_map(|g| g.files.iter().skip(1).cloned()).collect();
+                    None => {
+                        let (bw, bh) = if phone { (ui.available_width(), 44.0) } else { (132.0, 32.0) };
+                        let row = ui.allocate_exact_size(vec2(ui.available_width(), bh), Sense::hover()).0;
+                        let br = if phone { row } else { Rect::from_min_size(pos2(row.right() - bw, row.top()), vec2(bw, bh)) };
+                        let r = ui::primary_btn_at(ui, &th, br, Id::new("tools_start"), "Starten");
+                        if r.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) && !phone {
+                            start = true;
+                        }
+                    }
+                }
+            });
+            ui.add_space(12.0);
+            // Ergebnis
+            let tap = |r: &egui::Response| r.double_clicked() || (cfg!(target_os = "android") && r.clicked());
+            match &w.result {
+                None if w.task.is_none() => {
+                    ui.add_space(20.0);
+                    ui.vertical_centered(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+                        ui::draw(ui.painter(), r, t_ic, th.sub.gamma_multiply(0.6));
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new(crate::i18n::tr("Ordner wählen und „Starten“ tippen bzw. klicken.")).color(th.sub));
+                    });
+                }
+                None => {}
+                Some(tools::Output::Error(e)) => {
+                    ui.label(egui::RichText::new(e).color(th.danger));
+                }
+                Some(tools::Output::Compare(v)) => {
+                    let (l, r, d) = v.iter().fold((0, 0, 0), |a, x| match x.kind {
+                        tools::DiffKind::OnlyLeft => (a.0 + 1, a.1, a.2),
+                        tools::DiffKind::OnlyRight => (a.0, a.1 + 1, a.2),
+                        tools::DiffKind::Different => (a.0, a.1, a.2 + 1),
+                    });
+                    let c_left = th.accent;
+                    let c_right = gitui::status_color(git::St::Added, &th);
+                    let c_diff = gitui::status_color(git::St::Modified, &th);
+                    ui.horizontal_wrapped(|ui| {
+                        tool_stat(ui, &th, &l.to_string(), "nur links", c_left);
+                        tool_stat(ui, &th, &r.to_string(), "nur rechts", c_right);
+                        tool_stat(ui, &th, &d.to_string(), "anders", c_diff);
+                    });
+                    ui.add_space(6.0);
+                    if v.is_empty() {
+                        ui.label(egui::RichText::new(crate::i18n::tr("Beide Ordner sind gleich.")).color(th.sub));
+                    }
+                    let a = PathBuf::from(&w.a);
+                    let b = PathBuf::from(&w.b);
+                    let rh = if phone { 40.0 } else { 30.0 };
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, rh, v.len(), |ui, range| {
+                        for x in &v[range] {
+                            let (tag, col) = match x.kind {
+                                tools::DiffKind::OnlyLeft => ("nur links", c_left),
+                                tools::DiffKind::OnlyRight => ("nur rechts", c_right),
+                                tools::DiffKind::Different => ("anders", c_diff),
+                            };
+                            let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), rh), Sense::click());
+                            if resp.hovered() {
+                                ui.painter().rect_filled(rr, crate::ui::rad(6.0), th.hover);
                             }
-                            let n = w.marked.len();
-                            if n > 0 && ui.button(egui::RichText::new(format!("{n} markierte in den Papierkorb …")).color(th.danger)).clicked() {
+                            // Markierung als kleine Pille
+                            let tag = crate::i18n::tr(tag);
+                            let pw = 82.0;
+                            let pill = Rect::from_min_size(pos2(rr.left() + 4.0, rr.center().y - 10.0), vec2(pw, 20.0));
+                            ui.painter().rect_filled(pill, crate::ui::rad(10.0), col.gamma_multiply(0.16));
+                            ui::paint_text(ui, pill.left() + 8.0, pill.center().y, tag, 11.5, col, pw - 12.0, false);
+                            ui::paint_text(ui, pill.right() + 10.0, rr.center().y, &x.rel.display().to_string(), 13.0, th.text, rr.right() - pill.right() - 16.0, false);
+                            let sz = |s: Option<(u64, i64)>| s.map_or("–".into(), |s| human(s.0));
+                            let resp = resp.on_hover_text(format!("{}\n{}: {}   {}: {}", x.rel.display(), crate::i18n::pick("links", "left"), sz(x.left), crate::i18n::pick("rechts", "right"), sz(x.right)));
+                            if tap(&resp) {
+                                let base = if x.kind == tools::DiffKind::OnlyRight { &b } else { &a };
+                                acts.push(Act::Reveal(base.join(&x.rel)));
+                            }
+                        }
+                    });
+                }
+                Some(tools::Output::Dups(groups)) => {
+                    let waste: u64 = groups.iter().map(|g| g.size * (g.files.len() as u64 - 1)).sum();
+                    ui.horizontal_wrapped(|ui| {
+                        tool_stat(ui, &th, &groups.len().to_string(), if groups.len() == 1 { "Gruppe" } else { "Gruppen" }, th.accent);
+                        tool_stat(ui, &th, &human(waste), "belegt durch Kopien", th.sub);
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(crate::i18n::tr("Alle Kopien markieren")).on_hover_text(crate::i18n::tr("Je Gruppe bleibt die erste Datei erhalten")).clicked() {
+                            w.marked = groups.iter().flat_map(|g| g.files.iter().skip(1).cloned()).collect();
+                        }
+                        let n = w.marked.len();
+                        if n > 0 {
+                            let label = if crate::i18n::english() { format!("Move {n} to Recycle Bin …") } else { format!("{n} markierte in den Papierkorb …") };
+                            if ui.button(egui::RichText::new(label).color(th.danger)).clicked() {
                                 trash = Some(w.marked.iter().cloned().collect());
                             }
-                        });
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                            for g in groups.iter().take(500) {
-                                ui.label(egui::RichText::new(format!("{} × {}", g.files.len(), human(g.size))).strong().size(12.5));
+                        }
+                    });
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        for g in groups.iter().take(500) {
+                            egui::Frame::none().stroke(Stroke::new(1.0, th.line)).rounding(Rounding::same(crate::ui::rad(8.0))).inner_margin(Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(egui::RichText::new(format!("{} × {}", g.files.len(), human(g.size))).strong().size(12.5).color(th.sub));
                                 for f in &g.files {
                                     ui.horizontal(|ui| {
                                         let mut on = w.marked.contains(f);
@@ -14216,52 +14289,76 @@ impl App {
                                                 w.marked.remove(f);
                                             }
                                         }
-                                        let r = ui.add(egui::Label::new(f.display().to_string()).truncate().sense(Sense::click()));
-                                        if r.double_clicked() {
+                                        // Dateiname zuerst, der Ordner gedämpft dahinter (gekürzt)
+                                        let fname = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
+                                        let dir = f.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                                        let row_w = ui.available_width();
+                                        let r = ui::name_label(ui, egui::RichText::new(fname).size(13.0), row_w * 0.55).interact(Sense::click());
+                                        let rest = ui.available_width();
+                                        ui::name_label(ui, egui::RichText::new(dir).size(12.0).color(th.sub), rest);
+                                        let r = r.on_hover_text(f.display().to_string());
+                                        if tap(&r) {
                                             acts.push(Act::Reveal(f.clone()));
                                         }
                                     });
                                 }
-                                ui.add_space(4.0);
-                            }
-                        });
-                    }
-                    Some(tools::Output::Space(sp)) => {
-                        let large = w.tab == ToolTab::Large;
-                        ui.label(format!("{}: {} insgesamt", sp.root.display(), human(sp.total)));
-                        let rows: Vec<(PathBuf, u64, bool)> = if large {
-                            sp.largest.iter().map(|(p, s)| (p.clone(), *s, false)).collect()
-                        } else {
-                            sp.children.clone()
-                        };
-                        let max = rows.first().map_or(1, |r| r.1.max(1));
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 26.0, rows.len(), |ui, range| {
-                            for (p, sz, dir) in &rows[range] {
-                                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-                                if resp.hovered() {
-                                    ui.painter().rect_filled(r, crate::ui::rad(4.0), th.hover);
-                                }
-                                let bar_w = if phone { 56.0 } else { 140.0 };
-                                let bar = Rect::from_min_size(pos2(r.right() - bar_w - 90.0, r.center().y - 4.0), vec2(bar_w, 8.0));
-                                ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
-                                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar_w * (*sz as f32 / max as f32), 8.0)), 3.0, th.accent);
-                                let name = if large { p.display().to_string() } else { p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()) };
-                                ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(14.0, 14.0)), if *dir { Ic::NewFolder } else { Ic::Docs }, th.sub);
-                                ui::paint_text(ui, r.left() + 26.0, r.center().y, &name, 13.5, th.text, bar.left() - r.left() - 34.0, false);
-                                ui::paint_text(ui, r.right() - 8.0, r.center().y, &human(*sz), 12.5, th.sub, 80.0, true);
-                                let resp = resp.on_hover_text(p.display().to_string());
-                                if resp.double_clicked() {
-                                    if *dir {
-                                        acts.push(Act::Go(p.clone()));
-                                    } else {
-                                        acts.push(Act::Reveal(p.clone()));
-                                    }
-                                }
-                            }
-                        });
-                    }
+                            });
+                            ui.add_space(6.0);
+                        }
+                    });
                 }
-            });
+                Some(tools::Output::Space(sp)) => {
+                    let large = w.tab == ToolTab::Large;
+                    ui.horizontal_wrapped(|ui| {
+                        tool_stat(ui, &th, &human(sp.total), "insgesamt", th.accent);
+                    });
+                    let full = ui.available_width();
+                    ui::name_label(ui, egui::RichText::new(sp.root.display().to_string()).size(12.0).color(th.sub), full);
+                    ui.add_space(6.0);
+                    let rows: Vec<(PathBuf, u64, bool)> = if large {
+                        sp.largest.iter().map(|(p, s)| (p.clone(), *s, false)).collect()
+                    } else {
+                        sp.children.clone()
+                    };
+                    let max = rows.first().map_or(1, |r| r.1.max(1));
+                    let rh = if phone { 44.0 } else { 30.0 };
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, rh, rows.len(), |ui, range| {
+                        for (p, sz, dir) in &rows[range] {
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), rh), Sense::click());
+                            if resp.hovered() {
+                                ui.painter().rect_filled(r, crate::ui::rad(6.0), th.hover);
+                            }
+                            let name = if large { p.display().to_string() } else { p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()) };
+                            ui::draw(ui.painter(), Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(15.0, 15.0)), if *dir { Ic::NewFolder } else { Ic::Docs }, th.sub);
+                            if phone {
+                                // Handy: Name und Größe oben, der Balken darunter über die ganze Breite
+                                let x0 = r.left() + 30.0;
+                                ui::paint_text(ui, x0, r.center().y - 7.0, &name, 13.5, th.text, r.right() - x0 - 80.0, false);
+                                ui::paint_text(ui, r.right() - 8.0, r.center().y - 7.0, &human(*sz), 12.5, th.sub, 72.0, true);
+                                let bar = Rect::from_min_size(pos2(x0, r.center().y + 8.0), vec2(r.right() - x0 - 8.0, 4.0));
+                                ui.painter().rect_filled(bar, crate::ui::rad(2.0), th.line);
+                                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * (*sz as f32 / max as f32), 4.0)), crate::ui::rad(2.0), th.accent);
+                            } else {
+                                let bar_w = 140.0;
+                                let bar = Rect::from_min_size(pos2(r.right() - bar_w - 90.0, r.center().y - 3.0), vec2(bar_w, 6.0));
+                                ui.painter().rect_filled(bar, crate::ui::rad(3.0), th.line);
+                                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar_w * (*sz as f32 / max as f32), 6.0)), crate::ui::rad(3.0), th.accent);
+                                ui::paint_text(ui, r.left() + 30.0, r.center().y, &name, 13.5, th.text, bar.left() - r.left() - 40.0, false);
+                                ui::paint_text(ui, r.right() - 8.0, r.center().y, &human(*sz), 12.5, th.sub, 80.0, true);
+                            }
+                            let resp = resp.on_hover_text(p.display().to_string());
+                            if tap(&resp) {
+                                if *dir {
+                                    acts.push(Act::Go(p.clone()));
+                                } else {
+                                    acts.push(Act::Reveal(p.clone()));
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        });
         if start {
             let a = PathBuf::from(w.a.trim());
             let b = PathBuf::from(w.b.trim());
@@ -14496,7 +14593,8 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 ui.set_width(520.0);
-                ui.label(egui::RichText::new(imp.path.display().to_string()).size(12.0).color(th.sub));
+                let w = ui.available_width();
+                ui::name_label(ui, egui::RichText::new(imp.path.display().to_string()).size(12.0).color(th.sub), w);
                 ui.label(
                     egui::RichText::new(format!("Exportiert {} mit Foldex {}", imp.exported, imp.app_version))
                         .size(12.0)
@@ -14792,8 +14890,19 @@ impl App {
                     Some((r0, t0)) if r0 == zr => {
                         spring_k = (t0.elapsed().as_secs_f32() / SPRING.as_secs_f32()).min(1.0);
                         if t0.elapsed() >= SPRING {
+                            let mut again = false;
+                            let is_back = matches!(spot, Spring::Back(_));
                             match spot {
                                 Spring::Tab(i) => acts.push(Act::TabSelect(i)),
+                                // Zurück/Nach oben: die Liste wechselt den Ordner; wer weiter wartet, geht noch eine Stufe
+                                Spring::Back(cwd) | Spring::Up(cwd) => {
+                                    let t = &mut self.tabs[self.cur];
+                                    if let Some(k) = t.panes.iter().position(|pn| pn.cwd == cwd) {
+                                        t.active = k;
+                                    }
+                                    acts.push(if is_back { Act::Back } else { Act::Up });
+                                    again = true;
+                                }
                                 Spring::Pane(cwd) => {
                                     let t = &mut self.tabs[self.cur];
                                     if let Some(k) = t.panes.iter().position(|pn| pn.cwd == cwd) {
@@ -14802,8 +14911,8 @@ impl App {
                                     acts.push(Act::Go(d));
                                 }
                             }
-                            // erst wieder, wenn der Zeiger einen anderen Bereich erreicht
-                            self.spring = Some((zr, Instant::now() + Duration::from_secs(3600)));
+                            // erst wieder, wenn der Zeiger einen anderen Bereich erreicht (Pfeile: nach erneutem Warten)
+                            self.spring = Some((zr, if again { Instant::now() + Duration::from_millis(250) } else { Instant::now() + Duration::from_secs(3600) }));
                         }
                     }
                     _ => self.spring = Some((zr, Instant::now())),
@@ -15669,4 +15778,43 @@ mod tests {
         assert_eq!(l.place, Some([100, 50, 1200, 800]));
         assert_eq!(l.paths.len(), 3);
     }
+}
+
+/// Symbol, Name und Zweck eines Werkzeugs (Fensterkopf und Menü)
+fn tool_meta(t: ToolTab) -> (Ic, &'static str, &'static str) {
+    match t {
+        ToolTab::Compare => (Ic::Compare, "Ordner vergleichen", "Unterschiede zwischen zwei Ordnern"),
+        ToolTab::Dups => (Ic::Copy, "Duplikate finden", "Gleiche Dateien aufspüren und aufräumen"),
+        ToolTab::Space => (Ic::Pc, "Speicherplatz", "Unterordner nach Größe sortiert"),
+        ToolTab::Large => (Ic::Sort, "Große Dateien", "Die größten Dateien im Ordner"),
+    }
+}
+
+/// Ordnerfeld im Werkzeugfenster: Beschriftung darüber, Feld über die ganze Breite, rechts „Wählen“ (nicht auf Android)
+fn tool_folder_field(ui: &mut egui::Ui, th: &Theme, label: &str, v: &mut String) {
+    ui.label(egui::RichText::new(crate::i18n::tr(label).trim_end_matches(':')).size(12.5).color(th.sub));
+    ui.horizontal(|ui| {
+        let pick = !cfg!(target_os = "android");
+        // desired_width zählt ohne den Innenrand – sonst wächst ein veränderbares Fenster mit jedem Bild
+        // Knopf (34 px) + Abstand reservieren
+        let w = ui.available_width() - if pick { 34.0 + ui.spacing().item_spacing.x } else { 0.0 } - 16.0;
+        ui.add(egui::TextEdit::singleline(v).desired_width(w.max(60.0)).margin(Margin::symmetric(8.0, 6.0)));
+        if pick && ui::tool_btn(ui, th, Ic::Open, crate::i18n::tr("Wählen …"), true, false).clicked() {
+            if let Some(d) = rfd::FileDialog::new().set_directory(v.as_str()).pick_folder() {
+                *v = d.display().to_string();
+            }
+        }
+    });
+}
+
+/// Kennzahl im Ergebnis: große Zahl, kleine Beschriftung, farbiger Punkt
+fn tool_stat(ui: &mut egui::Ui, th: &Theme, value: &str, label: &str, col: Color32) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        let (r, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
+        ui.painter().circle_filled(r.center(), 3.5, col);
+        ui.label(egui::RichText::new(value).size(16.0).strong().color(th.text));
+        ui.label(egui::RichText::new(crate::i18n::tr(label)).size(12.5).color(th.sub));
+        ui.add_space(10.0);
+    });
 }

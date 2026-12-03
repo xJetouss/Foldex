@@ -2242,7 +2242,8 @@ fn ref_strip(ui: &mut egui::Ui, th: &Theme, files: &[PathBuf], thumbs: &std::cel
                 ui.horizontal(|ui| {
                     let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                     ui::draw(ui.painter(), ir, Ic::Docs, th.sub);
-                    ui.label(egui::RichText::new(p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())).size(12.0));
+                    let w = (ui.ctx().screen_rect().width() * 0.6).clamp(80.0, 260.0);
+                    crate::ui::name_label(ui, egui::RichText::new(p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())).size(12.0), w);
                 });
             })
             .response
@@ -2311,7 +2312,8 @@ fn images_grid(ui: &mut egui::Ui, th: &Theme, files: &[PathBuf], thumbs: &std::c
                     }
                 }
                 None => {
-                    ui.label(egui::RichText::new(format!("{} (nicht mehr da)", f.display())).size(12.0).color(th.sub));
+                    let w = ui.available_width();
+                    crate::ui::name_label(ui, egui::RichText::new(format!("{} (nicht mehr da)", f.display())).size(12.0).color(th.sub), w);
                 }
             }
         }
@@ -2587,7 +2589,8 @@ fn call_card(ui: &mut egui::Ui, th: &Theme, c: &CallView, active: bool) -> Optio
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                 ui::draw(ui.painter(), r, ic, col);
-                ui.label(egui::RichText::new(&c.title).strong());
+                let w = (ui.available_width() - 90.0).max(60.0);
+                crate::ui::name_label(ui, egui::RichText::new(&c.title).strong(), w);
                 ui.label(egui::RichText::new(status).size(12.0).color(col));
             });
             for l in c.lines.iter().take(14) {

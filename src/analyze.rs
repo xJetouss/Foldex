@@ -1131,7 +1131,7 @@ struct Row {
 impl Row {
     fn node(t: &Tree, i: usize, total: u64, color: Color32) -> Row {
         let n = &t.nodes[i];
-        let meta = if n.is_dir { format!("{:.1} %  ·  {} {}", n.size as f64 / total as f64 * 100.0, fmt_count(n.files), crate::i18n::pick("Dateien", "files")) } else { format!("{:.1} %", n.size as f64 / total as f64 * 100.0) };
+        let meta = if n.is_dir { format!("{}  ·  {} {}", fmt_pct(n.size as f64 / total as f64 * 100.0), fmt_count(n.files), crate::i18n::pick("Dateien", "files")) } else { fmt_pct(n.size as f64 / total as f64 * 100.0) };
         Row { id: Some(i), name: n.name.clone(), size: n.size, frac: n.size as f32 / total as f32, meta, color }
     }
     fn file(t: &Tree, root: &Path, i: usize, total: u64, th: &Theme) -> Row {
@@ -1140,7 +1140,7 @@ impl Row {
         Row { id: Some(i), name: n.name.clone(), size: n.size, frac: n.size as f32 / total as f32, meta: if loc.is_empty() { "·".into() } else { loc }, color: if n.is_dir { th.sub } else { cat_color(cat_of(&n.name)) } }
     }
     fn plain(name: &str, size: u64, total: u64, count: u64, color: Color32) -> Row {
-        Row { id: None, name: name.to_string(), size, frac: size as f32 / total as f32, meta: format!("{:.1} %  ·  {} {}", size as f64 / total as f64 * 100.0, fmt_count(count), crate::i18n::pick("Dateien", "files")), color }
+        Row { id: None, name: name.to_string(), size, frac: size as f32 / total as f32, meta: format!("{}  ·  {} {}", fmt_pct(size as f64 / total as f64 * 100.0), fmt_count(count), crate::i18n::pick("Dateien", "files")), color }
     }
 }
 
@@ -1296,7 +1296,12 @@ fn sunburst(ui: &mut egui::Ui, th: &Theme, area: Rect, t: &Tree, cur: usize, hov
     };
     let fs = (r_in * 0.36).clamp(16.0, 46.0);
     p.text(c - vec2(0.0, fs * 0.25), Align2::CENTER_CENTER, big, FontId::proportional(fs), th.text);
-    let g = p.layout(small, FontId::proportional(12.5), th.sub, r_in * 1.6);
+    // Name in der Mitte: eine Zeile, zu lang → „…“ (kein Umbruch Wort für Wort)
+    let g = ui.fonts(|f| {
+        let mut job = egui::text::LayoutJob::simple_singleline(small, FontId::proportional(12.5), th.sub);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(r_in * 1.6);
+        f.layout_job(job)
+    });
     p.galley(pos2(c.x - g.size().x / 2.0, c.y + fs * 0.45), g, th.sub);
     if center_hit && t.nodes[cur].parent != NONE {
         egui::show_tooltip_at_pointer(ui.ctx(), ui.layer_id(), ui.id().with("an_up"), |ui| {
@@ -1305,10 +1310,8 @@ fn sunburst(ui: &mut egui::Ui, th: &Theme, area: Rect, t: &Tree, cur: usize, hov
     }
     if let Some(h) = hit {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        egui::show_tooltip_at_pointer(ui.ctx(), ui.layer_id(), ui.id().with("an_tip"), |ui| {
-            ui.label(egui::RichText::new(&t.nodes[h].name).strong());
-            ui.label(format!("{}  ·  {:.1} %", fmt_size(t.nodes[h].size), t.nodes[h].size as f64 / t.nodes[cur].size.max(1) as f64 * 100.0));
-        });
+        let pct = t.nodes[h].size as f64 / t.nodes[cur].size.max(1) as f64 * 100.0;
+        node_tip(ui, "an_tip", &t.nodes[h].name, &format!("{}  ·  {}", fmt_size(t.nodes[h].size), fmt_pct(pct)));
     }
     let resp = ui.interact(area, ui.id().with("an_sun"), Sense::click());
     let go = if resp.clicked() {
@@ -1361,10 +1364,7 @@ fn treemap(ui: &mut egui::Ui, th: &Theme, area: Rect, t: &Tree, cur: usize, hove
         }
     }
     if let Some(h) = hit {
-        egui::show_tooltip_at_pointer(ui.ctx(), ui.layer_id(), ui.id().with("an_ttip"), |ui| {
-            ui.label(egui::RichText::new(&t.nodes[h].name).strong());
-            ui.label(fmt_size(t.nodes[h].size));
-        });
+        node_tip(ui, "an_ttip", &t.nodes[h].name, &fmt_size(t.nodes[h].size));
     }
     let resp = ui.interact(area, ui.id().with("an_tree"), Sense::click());
     let go = if resp.clicked() {
@@ -1459,7 +1459,7 @@ fn donut(ui: &mut egui::Ui, th: &Theme, area: Rect, items: &[(String, u64, Color
         a += w;
     }
     let (b, s) = match hit {
-        Some(k) => (fmt_size(items[k].1), format!("{}  ·  {:.1} %", items[k].0, items[k].1 as f32 / total * 100.0)),
+        Some(k) => (fmt_size(items[k].1), format!("{}  ·  {}", items[k].0, fmt_pct((items[k].1 as f32 / total * 100.0) as f64))),
         None => (big.to_string(), small.to_string()),
     };
     let fs = (r0 * 0.3).clamp(16.0, 40.0);
@@ -1512,4 +1512,40 @@ mod tests {
         assert_eq!(t.nodes[0].files, 1);
         assert_eq!(t.path(Path::new("/r"), t.nodes[0].children[0]), PathBuf::from("/r/b.txt"));
     }
+}
+
+/// Prozent mit Dezimalkomma im Deutschen
+fn fmt_pct(v: f64) -> String {
+    let s = format!("{v:.1} %");
+    if crate::i18n::english() { s } else { s.replace('.', ",") }
+}
+
+/// Tooltip über einem Segment: Name (zu lang → „…“) und eine Detailzeile, ohne Zeilenumbrüche –
+/// auch am Bildschirmrand, wo egui den Tooltip sonst schmal quetscht
+fn node_tip(ui: &egui::Ui, id: &str, name: &str, detail: &str) {
+    let Some(ptr) = ui.ctx().pointer_hover_pos().or_else(|| ui.ctx().pointer_latest_pos()) else { return };
+    let scr = ui.ctx().screen_rect();
+    let max_w = (scr.width() - 24.0).clamp(120.0, 360.0);
+    // Breite schätzen: rechts vom Finger, wenn Platz ist, sonst links davon
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let need = ui.fonts(|f| {
+        let a = f.layout_no_wrap(name.to_string(), font.clone(), egui::Color32::WHITE).size().x;
+        let b = f.layout_no_wrap(detail.to_string(), font.clone(), egui::Color32::WHITE).size().x;
+        a.max(b)
+    }).min(max_w) + 20.0;
+    let right = ptr.x + 16.0 + need <= scr.right() - 6.0;
+    let (pos, pivot) = if right { (ptr + vec2(16.0, 16.0), Align2::LEFT_TOP) } else { (pos2(ptr.x - 12.0, ptr.y + 16.0), Align2::RIGHT_TOP) };
+    egui::Area::new(ui.id().with(id))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(pos)
+        .pivot(pivot)
+        .interactable(false)
+        .constrain(true)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_max_width(max_w);
+                ui.add(egui::Label::new(egui::RichText::new(name).strong()).truncate());
+                ui.add(egui::Label::new(detail).extend());
+            });
+        });
 }

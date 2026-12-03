@@ -1487,7 +1487,8 @@ impl ShareWin {
             .fixed_size([380f32.min(ctx.screen_rect().width() - 24.0), 0.0])
             .order(egui::Order::Tooltip)
             .show(ctx, |ui| {
-                ui.label(egui::RichText::new(&j.title).size(15.0).strong());
+                let w = ui.available_width();
+                crate::ui::name_label(ui, egui::RichText::new(&j.title).size(15.0).strong(), w);
                 ui.add(egui::Label::new(egui::RichText::new(&j.file).size(12.0).color(th.sub)).truncate());
                 ui.add_space(10.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());

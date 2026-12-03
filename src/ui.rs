@@ -835,3 +835,50 @@ pub fn file_picker(ctx: &egui::Context, th: &Theme, id: egui::Id, image_only: bo
     ctx.data_mut(|d| d.insert_temp(id, st));
     done
 }
+
+/// Name (Datei, Ordner, Titel) in einer Zeile, höchstens `max_w` breit: zu lang → „…“ am Ende,
+/// der ganze Name erscheint beim Darüberfahren bzw. langen Tippen
+pub fn name_label(ui: &mut egui::Ui, text: egui::RichText, max_w: f32) -> egui::Response {
+    let full = text.text().to_string();
+    let w = max_w.min(ui.available_width()).max(24.0);
+    let r = ui.scope(|ui| {
+        ui.set_max_width(w);
+        ui.add(egui::Label::new(text).truncate())
+    }).inner;
+    if r.rect.width() >= w - 1.0 {
+        r.on_hover_text(full)
+    } else {
+        r
+    }
+}
+
+/// Fensterkopf mit Symbol-Kachel, Titel und einer Zeile Beschreibung; rechts der runde Schließen-Knopf.
+/// Rückgabe: true = schließen (auch per Esc).
+pub fn win_head_ic(ui: &mut Ui, th: &Theme, ic: Ic, title: &str, desc: &str) -> bool {
+    let (title, desc) = (crate::i18n::tr(title), crate::i18n::tr(desc));
+    // feste Rechtecke statt verschachtelter Layouts: die Zeile ist genau so breit wie verfügbar
+    // (sonst kann ein veränderbares Fenster mit jedem Bild ein paar Pixel wachsen)
+    let phone = cfg!(target_os = "android");
+    let cs: f32 = if phone { 46.0 } else { 36.0 };
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), cs.max(40.0)), Sense::hover());
+    let tile = Rect::from_min_size(pos2(row.left(), row.center().y - 17.0), vec2(34.0, 34.0));
+    ui.painter().rect_filled(tile, Rounding::same(rad(9.0)), th.accent.gamma_multiply(0.15));
+    draw(ui.painter(), Rect::from_center_size(tile.center(), vec2(18.0, 18.0)), ic, th.accent);
+    let x = tile.right() + 12.0;
+    let tw = (row.right() - cs - 8.0 - x).max(20.0);
+    paint_text(ui, x, row.center().y - 9.0, title, 16.0, th.text, tw, false);
+    paint_text(ui, x, row.center().y + 10.0, desc, 12.0, th.sub, tw, false);
+    let cr = Rect::from_min_size(pos2(row.right() - cs, row.center().y - cs / 2.0), vec2(cs, cs));
+    let close = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(cr), |ui| close_btn(ui, th).clicked()).inner;
+    close || ui.input(|i| i.key_pressed(egui::Key::Escape))
+}
+
+/// Hauptknopf (Akzentfarbe, Text mittig) an fester Stelle
+pub fn primary_btn_at(ui: &mut Ui, th: &Theme, rect: Rect, id: egui::Id, label: &str) -> Response {
+    let resp = ui.interact(rect, id, Sense::click());
+    let k = if resp.is_pointer_button_down_on() { 0.82 } else if resp.hovered() { 0.92 } else { 1.0 };
+    let fill = Color32::from_rgb((th.accent.r() as f32 * k) as u8, (th.accent.g() as f32 * k) as u8, (th.accent.b() as f32 * k) as u8);
+    ui.painter().rect_filled(rect, Rounding::same(rad(8.0)), fill);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, crate::i18n::tr(label), egui::FontId::proportional(14.0), th.on_accent());
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}

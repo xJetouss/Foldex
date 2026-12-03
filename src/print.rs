@@ -673,7 +673,8 @@ impl PrintWin {
                     });
                     // Dateiname bzw. Anzahl
                     let name = if self.files.len() == 1 { self.files[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { format!("{} Dateien", self.files.len()) };
-                    ui.label(egui::RichText::new(name).size(12.5).color(th.sub));
+                    let w = ui.available_width();
+                    crate::ui::name_label(ui, egui::RichText::new(name).size(12.5).color(th.sub), w);
                     ui.add_space(14.0);
                     ui.add_enabled_ui(!busy, |ui| {
                         label(ui, th, "Drucker");
