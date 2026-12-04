@@ -255,6 +255,46 @@ impl Source for Pipe {
     }
 }
 
+/// Mischt Stereo zu Mono, solange `on` gesetzt ist (Vorschau im Audioeditor); sonst unverändert.
+struct MonoMix<S> {
+    inner: S,
+    on: Arc<AtomicBool>,
+    /// zweiter Kanal des gerade gemischten Paars
+    pending: Option<i16>,
+}
+
+impl<S: Source<Item = i16>> Iterator for MonoMix<S> {
+    type Item = i16;
+    fn next(&mut self) -> Option<i16> {
+        if let Some(v) = self.pending.take() {
+            return Some(v);
+        }
+        let a = self.inner.next()?;
+        if self.inner.channels() != 2 || !self.on.load(Ordering::Relaxed) {
+            return Some(a);
+        }
+        let Some(b) = self.inner.next() else { return Some(a) };
+        let m = ((a as i32 + b as i32) / 2) as i16;
+        self.pending = Some(m);
+        Some(m)
+    }
+}
+
+impl<S: Source<Item = i16>> Source for MonoMix<S> {
+    fn current_frame_len(&self) -> Option<usize> {
+        self.inner.current_frame_len()
+    }
+    fn channels(&self) -> u16 {
+        self.inner.channels()
+    }
+    fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate()
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        self.inner.total_duration()
+    }
+}
+
 fn ffmpeg_cmd(args: &[&str], src: &Path, at: f64) -> Result<Child, String> {
     let ff = convert::ffmpeg().ok_or("ffmpeg ist nicht installiert")?;
     let mut c = convert::quiet(&ff);
@@ -416,6 +456,10 @@ pub struct Player {
     ended: bool,
     pub volume: f32,
     pub muted: bool,
+    /// zusätzlicher Faktor auf die Lautstärke (Audioeditor: dB, Ein-/Ausblenden, Normalisieren in der Vorschau)
+    gain: f32,
+    /// Stereo als Mono abspielen (Audioeditor)
+    mono: Arc<AtomicBool>,
     // Bild
     frames: Option<Receiver<Vec<u8>>>,
     frame_size: (u32, u32),
@@ -514,6 +558,8 @@ impl Player {
             ended: false,
             volume,
             muted: false,
+            gain: 1.0,
+            mono: Arc::new(AtomicBool::new(false)),
             frames: None,
             frame_size: (0, 0),
             out_fps: 25.0,
@@ -585,8 +631,22 @@ impl Player {
     fn apply_volume(&self) {
         if let Some(s) = &self.sink {
             // quadratisch wirkt für das Ohr gleichmäßiger
-            s.set_volume(if self.muted { 0.0 } else { self.volume * self.volume });
+            s.set_volume(if self.muted { 0.0 } else { self.volume * self.volume * self.gain });
         }
+    }
+
+    /// Zusätzlichen Lautstärkefaktor setzen (1 = unverändert, über 1 = lauter)
+    pub fn set_gain(&mut self, g: f32) {
+        let g = if g.is_finite() { g.clamp(0.0, 16.0) } else { 1.0 };
+        if (g - self.gain).abs() > 0.0005 {
+            self.gain = g;
+            self.apply_volume();
+        }
+    }
+
+    /// Stereo als Mono abspielen (wirkt sofort)
+    pub fn set_mono(&mut self, on: bool) {
+        self.mono.store(on, Ordering::Relaxed);
     }
 
     /// Dekoder ab `at` (Sekunden) neu starten.
@@ -626,7 +686,7 @@ impl Player {
                                 if at > 0.0 {
                                     let _ = d.try_seek(Duration::from_secs_f64(at));
                                 }
-                                sink.append(d);
+                                sink.append(MonoMix { inner: d, on: self.mono.clone(), pending: None });
                                 sink.set_speed(self.speed);
                                 true
                             }
@@ -636,7 +696,7 @@ impl Player {
                             }
                             Err(_) => match self.spawn_audio(at) {
                                 Ok(src) => {
-                                    sink.append(src);
+                                    sink.append(MonoMix { inner: src, on: self.mono.clone(), pending: None });
                                     true
                                 }
                                 Err(e) => {

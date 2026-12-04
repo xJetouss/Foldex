@@ -561,6 +561,8 @@ enum Act {
     PasteInto(PathBuf),
     TransferOther(Vec<PathBuf>, bool),
     SelectAll,
+    /// Auswahl aufheben (beendet auch die Haken-Auswahl)
+    SelectNone,
     Trash(Vec<PathBuf>),
     Rename,
     CommitRename,
@@ -3373,6 +3375,12 @@ impl App {
                     sv.sel = (0..sv.hits.len()).filter_map(|i| hit_path(sv, i)).collect();
                 }
             }
+            Act::SelectNone => {
+                let pn = self.pane_mut();
+                pn.sel.clear();
+                pn.check = false;
+                pn.sel_dirty = true;
+            }
             Act::SelectAll => {
                 let pn = self.pane_mut();
                 pn.sel = pn
@@ -5457,6 +5465,12 @@ impl App {
             // Ordner öffnen (z. B. für Bildvorschau-Test)
             if let Some(d) = view.strip_prefix("go:") {
                 self.apply(Act::Go(PathBuf::from(d)));
+            }
+            // FOLDEX_SHOT_CHECK=<Name>;<Name>: Haken-Auswahl mit diesen Elementen
+            if let Ok(v) = std::env::var("FOLDEX_SHOT_CHECK") {
+                let pn = self.pane_mut();
+                pn.sel = v.split(';').filter(|n| !n.is_empty()).map(String::from).collect();
+                pn.check = true;
             }
             if view == "ctrash" {
                 if let Some(a) = cloudlogin::accounts().into_iter().find(|a| a.key == "gdrive") {
@@ -10693,6 +10707,51 @@ impl App {
         };
         // Handy: eine Zeile reiner Symbole, alle gleich breit – Neu, Sortieren, Ansicht (Einfügen/Rückgängig nur,
         // wenn es etwas gibt), dann KI, Werkzeuge und „Mehr“ (öffnen große Blätter)
+        if cfg!(target_os = "android") && pn.check && has_sel && !searching {
+            // Haken-Auswahl: Leiste mit Anzahl und Sammelaktionen statt der normalen Knöpfe
+            let full = ui.available_rect_before_wrap();
+            let h = 40.0;
+            let (row, _) = ui.allocate_exact_size(vec2(full.width(), h), Sense::hover());
+            let x = Rect::from_center_size(pos2(row.left() + 24.0, row.center().y), vec2(38.0, 38.0));
+            let xr = ui.interact(x.expand(4.0), Id::new("phone_sel_x"), Sense::click());
+            if xr.is_pointer_button_down_on() {
+                ui.painter().rect_filled(x, ui::rad(8.0), th.hover);
+            }
+            let k = 7.0;
+            for (a, b) in [(vec2(-k, -k), vec2(k, k)), (vec2(-k, k), vec2(k, -k))] {
+                ui.painter().line_segment([x.center() + a, x.center() + b], Stroke::new(1.8, th.text));
+            }
+            if xr.clicked() {
+                acts.push(Act::SelectNone);
+            }
+            let mut items: Vec<(&str, Ic, &str)> = vec![("all", Ic::Select, "Alle wählen"), ("copy", Ic::Copy, "Kopieren"), ("move", Ic::Cut, "Verschieben")];
+            if share::NATIVE_SHARE && paths.iter().any(|p| fsx::is_file(p)) {
+                items.push(("share", Ic::Share, "Teilen"));
+            }
+            items.push(("trash", Ic::Trash, "Löschen"));
+            items.push(("more", Ic::More, "Mehr"));
+            let cw = 44.0;
+            let bx = row.right() - 4.0 - cw * items.len() as f32;
+            let count = format!("{}", paths.len());
+            ui::paint_text(ui, x.right() + 8.0, row.center().y, &count, 17.0, th.text, (bx - x.right() - 12.0).max(10.0), false);
+            for (k, (id, ic, tipl)) in items.iter().enumerate() {
+                let r = Rect::from_center_size(pos2(bx + cw * (k as f32 + 0.5), row.center().y), vec2(cw - 4.0, 38.0));
+                if ui::tool_btn_at(ui, &th, r, Id::new(("phone_sel", *id)), *ic, tipl, false).clicked() {
+                    match *id {
+                        "all" => acts.push(Act::SelectAll),
+                        "copy" => acts.push(Act::SetClip(paths.clone(), false)),
+                        "move" => acts.push(Act::SetClip(paths.clone(), true)),
+                        "share" => acts.push(Act::ShareSystem(paths.clone())),
+                        "trash" => acts.push(Act::Trash(paths.clone())),
+                        _ => {
+                            self.nav_sheet = 0;
+                            self.sheet = Some(paths.clone());
+                        }
+                    }
+                }
+            }
+            return;
+        }
         if cfg!(target_os = "android") {
             let full = ui.available_rect_before_wrap();
             let vic = if matches!(pn.mode, ViewMode::Details | ViewMode::List) { Ic::List } else { Ic::Grid };
@@ -11079,6 +11138,9 @@ impl App {
         if pn.mode == ViewMode::Details {
             self.list_header(ui, pn, acts);
         }
+        if pn.sel.is_empty() {
+            pn.check = false;
+        }
         let area = ui.available_rect_before_wrap();
         let bg = ui.interact(area, ui.id().with("listbg"), Sense::click());
         if bg.clicked() {
@@ -11303,6 +11365,37 @@ impl App {
                 ui.painter().rect_filled(ir.expand(1.0), 0.0, th.bg.gamma_multiply(0.55));
             }
         }
+        // Klick aufs Symbol: Haken setzen/entfernen (wie in vielen Dateimanagern und Mail-Programmen) –
+        // danach schaltet jeder Klick bzw. jedes Tippen ein Element um, so lassen sich viele auf einmal
+        // löschen, verschieben oder kopieren
+        let check_mode = pn.check && !pn.sel.is_empty();
+        let ic_resp = (pn.rename.is_none() && pn.search.is_none()).then(|| ui.interact(ir.expand(if media::TOUCH { 8.0 } else { 3.0 }), ui.id().with(("item_ico", pos)), Sense::click()));
+        let ic_hover = ic_resp.as_ref().is_some_and(|r| r.hovered()) && !media::TOUCH && self.drag.is_none();
+        if check_mode || ic_hover {
+            let small = ir.width() <= 26.0;
+            let d = if small { ir.width().max(18.0) } else { 22.0 };
+            let c = if small { ir.center() } else { ir.left_top() + vec2(d * 0.5 - 2.0, d * 0.5 - 2.0) };
+            let on = selected && check_mode;
+            let p = ui.painter();
+            if on {
+                p.circle_filled(c, d * 0.5, th.accent);
+                ui::draw(p, Rect::from_center_size(c, vec2(d * 0.62, d * 0.62)), Ic::Check, th.on_accent());
+            } else {
+                p.circle(c, d * 0.5 - 0.75, if small { th.bg } else { th.bg.gamma_multiply(0.85) }, Stroke::new(1.5, if ic_hover { th.accent } else { th.sub }));
+            }
+        }
+        if let Some(r) = &ic_resp {
+            if r.clicked() {
+                if !check_mode {
+                    // erstes Häkchen: bisherige Auswahl (ohne Haken) nicht mitnehmen
+                    if !pn.check {
+                        pn.sel.clear();
+                    }
+                    pn.check = true;
+                }
+                pn.select_pos(pos, false, true);
+            }
+        }
         // Cloud: Sync-Status unten links am Symbol (nur online / auf dem Gerät / immer behalten)
         if self.in_cloud(&pn.cwd) {
             let st = if flags & pane::F_PINNED != 0 {
@@ -11407,20 +11500,21 @@ impl App {
         // Interaktion
         if resp.drag_started() && pn.rename.is_none() {
             if !selected {
-                pn.select_pos(pos, false, false);
+                pn.select_pos(pos, false, check_mode);
             }
             self.drag = Some(pn.sel_paths());
         }
         if resp.clicked() {
             let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
-            pn.select_pos(pos, shift, ctrl);
+            // Haken-Auswahl: Klick schaltet das Element um (Umschalt wählt weiterhin einen Bereich)
+            pn.select_pos(pos, shift, ctrl || check_mode);
             if pn.rename.as_ref().is_some_and(|r| r.orig != name) {
                 acts.push(Act::CommitRename);
             }
         }
         // Handy: Ordner öffnen mit einmal Tippen; Dateien markiert einmal Tippen (dann ziehen zum Verschieben),
-        // Doppeltippen öffnet die Vorschau, langes Drücken das Aktionsfeld
-        if resp.double_clicked() || (cfg!(target_os = "android") && dir && resp.clicked() && pn.rename.is_none()) {
+        // Doppeltippen öffnet die Vorschau, langes Drücken das Aktionsfeld (nicht während der Haken-Auswahl)
+        if !check_mode && (resp.double_clicked() || (cfg!(target_os = "android") && dir && resp.clicked() && pn.rename.is_none())) {
             let p = pn.cwd.join(&name);
             // Archive (ZIP, 7z, RAR …): Doppelklick entpackt in einen Ordner mit dem Namen des Archivs
             acts.push(if dir { Act::Go(p) } else if extract::extract_on_open(&name) { Act::Extract(vec![p], true) } else { Act::OpenFile(p) });

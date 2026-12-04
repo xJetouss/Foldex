@@ -239,6 +239,37 @@ impl AudioEditor {
         }
     }
 
+    /// Effekte in der Wiedergabe hören: Lautstärke, Ein-/Ausblenden und Normalisieren als Faktor auf die
+    /// Tonausgabe, Mono als Mischung, Geschwindigkeit über den Player (erst nach dem Loslassen des Reglers,
+    /// sonst startet der Dekoder bei jedem Schritt neu). Rückwärts hört man erst in der gespeicherten Datei.
+    fn live_fx(&mut self, dragging: bool) {
+        let st = &self.st;
+        let mut g = 10f32.powf(st.gain_db / 20.0);
+        let (t, total) = (self.pos(), st.total());
+        if st.fade_in > 0.0 && t < st.fade_in as f64 {
+            g *= (t / st.fade_in as f64).clamp(0.0, 1.0) as f32;
+        }
+        if st.fade_out > 0.0 && t > total - st.fade_out as f64 {
+            g *= ((total - t) / st.fade_out as f64).clamp(0.0, 1.0) as f32;
+        }
+        if st.normalize && !self.blocks.is_empty() {
+            // angenähert: mittlere Lautheit (RMS) auf etwa −16 dB, Spitzen nicht über 0 dB
+            let ms = self.blocks.iter().map(|b| (b[1] * b[1]) as f64).sum::<f64>() / self.blocks.len() as f64;
+            let rms = ms.sqrt().max(1e-4) as f32;
+            let mut k = 10f32.powf(-16.0 / 20.0) / rms;
+            if self.max_peak > 0.0 {
+                k = k.min(0.95 / self.max_peak);
+            }
+            g *= k.clamp(0.1, 10.0);
+        }
+        self.player.set_gain(g);
+        self.player.set_mono(st.mono);
+        if !dragging {
+            let speed = st.speed;
+            self.player.set_speed(speed);
+        }
+    }
+
     /// Wiedergabe über herausgeschnittene Stellen springen lassen, am Ende/Auswahlende anhalten
     fn follow(&mut self, ctx: &egui::Context) {
         if self.player.is_paused() {
@@ -478,7 +509,7 @@ impl AudioEditor {
             }
             ui.checkbox(&mut st.normalize, crate::i18n::tr("Normalisieren")).on_hover_text(crate::i18n::tr("Gleichmäßige Lautheit (EBU R128, −16 LUFS)"));
             ui.checkbox(&mut st.mono, crate::i18n::tr("Mono"));
-            ui.checkbox(&mut st.reverse, crate::i18n::tr("Rückwärts"));
+            ui.checkbox(&mut st.reverse, crate::i18n::tr("Rückwärts")).on_hover_text(crate::i18n::tr("Hörbar in der gespeicherten Datei"));
         });
         ui.add_space(4.0);
         row(ui, "Format", &mut |ui| {
@@ -524,6 +555,8 @@ impl AudioEditor {
         if !ui.input(|i| i.pointer.any_down()) {
             self.fx_session = false;
         }
+        let dragging = ui.input(|i| i.pointer.any_down());
+        self.live_fx(dragging);
         self.keys(ui, &mut out);
         out
     }

@@ -652,6 +652,9 @@ pub struct Pane {
     pub anchor: Option<usize>,
     pub sel_size: u64,
     pub sel_dirty: bool,
+    /// Auswahl mit Haken: per Klick aufs Symbol begonnen – Klicks schalten dann einzelne Elemente um
+    /// (endet, sobald nichts mehr ausgewählt ist)
+    pub check: bool,
     pub rename: Option<RenameState>,
     pub typeahead: (String, Option<Instant>),
     // Adressleiste / Suche
