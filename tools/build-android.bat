@@ -4,8 +4,9 @@ rem   rustup target add aarch64-linux-android   und   cargo install cargo-apk
 rem Ergebnis: dist\Foldex-Android.apk
 setlocal
 cd /d "%~dp0\.."
-rem wenige parallele Jobs, damit der PC beim Bauen benutzbar bleibt (überschreibbar)
-if not defined CARGO_BUILD_JOBS set "CARGO_BUILD_JOBS=1"
+rem alle Kerne bis auf zwei (der PC bleibt beim Bauen benutzbar, ueberschreibbar)
+if not defined CARGO_BUILD_JOBS set /a CARGO_BUILD_JOBS=%NUMBER_OF_PROCESSORS%-2
+if %CARGO_BUILD_JOBS% LSS 1 set "CARGO_BUILD_JOBS=1"
 if not defined ANDROID_HOME set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
 if not exist "%ANDROID_HOME%" (
     echo FEHLER: Android-SDK nicht gefunden ^(%ANDROID_HOME%^).
