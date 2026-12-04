@@ -655,6 +655,8 @@ pub struct Pane {
     /// Auswahl mit Haken: per Klick aufs Symbol begonnen – Klicks schalten dann einzelne Elemente um
     /// (endet, sobald nichts mehr ausgewählt ist)
     pub check: bool,
+    /// gerade gelöscht (läuft im Hintergrund): sofort ausgeblendet, bis der Vorgang fertig ist
+    pub gone: HashSet<String>,
     pub rename: Option<RenameState>,
     pub typeahead: (String, Option<Instant>),
     // Adressleiste / Suche
@@ -787,6 +789,7 @@ impl Pane {
         self.query.clear();
         self.search = None;
         self.sel.clear();
+        self.gone.clear();
         self.sel_dirty = true;
         self.cursor = None;
         self.anchor = None;
@@ -923,6 +926,17 @@ impl Pane {
         self.refresh_view(st);
     }
 
+    /// Löschen fertig: wirklich Verschwundenes aus der Liste nehmen, Gescheitertes wieder zeigen
+    pub fn settle_gone(&mut self, st: &Settings) {
+        if self.gone.is_empty() {
+            return;
+        }
+        let gone = std::mem::take(&mut self.gone);
+        let cwd = self.cwd.clone();
+        self.items.retain(|it| !gone.contains(&*it.name) || crate::ops::exists(&cwd.join(&*it.name)));
+        self.refresh_view(st);
+    }
+
     pub fn refresh_view(&mut self, st: &Settings) {
         let q = if self.search.is_none() {
             self.query.trim().to_lowercase()
@@ -935,6 +949,7 @@ impl Pane {
             .filter(|&i| {
                 let it = &self.items[i];
                 (st.show_hidden || it.flags & F_HIDDEN == 0)
+                    && !self.gone.contains(&*it.name)
                     && (st.show_system || it.flags & F_SYSTEM == 0)
                     && (q.is_empty() || it.name.to_lowercase().contains(&q))
                     && (!filter.active() || filter.pass(it, &now))

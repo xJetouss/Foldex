@@ -2145,6 +2145,11 @@ impl App {
             self.locked = locked;
         }
         if finished {
+            // ausgeblendete Elemente auflösen, sobald kein Löschen mehr läuft
+            if self.jobs.is_empty() {
+                let st = self.st.clone();
+                each_pane(&mut self.tabs, |pn| pn.settle_gone(&st));
+            }
             let c = self.seen_cwd.clone();
             self.dsize.invalidate(&c);
             self.refresh_git();
@@ -2539,10 +2544,34 @@ impl App {
     }
 
     /// „Löschen“ = in den Papierkorb (rückgängig machbar).
+    /// Zu löschende Elemente sofort aus allen Ansichten ausblenden – das eigentliche Löschen (Windows-Papierkorb,
+    /// Cloud) dauert oft spürbar, die Liste soll aber gleich reagieren. Gescheitertes taucht danach wieder auf.
+    fn hide_now(&mut self, v: &[PathBuf]) {
+        let st = self.st.clone();
+        each_pane(&mut self.tabs, |pn| {
+            let mut any = false;
+            for p in v {
+                if p.parent() == Some(pn.cwd.as_path()) {
+                    if let Some(n) = p.file_name() {
+                        let n = n.to_string_lossy().into_owned();
+                        pn.sel.remove(&n);
+                        pn.gone.insert(n);
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                pn.sel_dirty = true;
+                pn.refresh_view(&st);
+            }
+        });
+    }
+
     fn spawn_trash(&mut self, v: Vec<PathBuf>) {
         if v.is_empty() {
             return;
         }
+        self.hide_now(&v);
         self.run_job("Lösche …", None, move || delete_job(v, false));
     }
 
@@ -2551,6 +2580,7 @@ impl App {
         if v.is_empty() {
             return;
         }
+        self.hide_now(&v);
         self.run_job("Lösche endgültig …", None, move || delete_job(v, true));
     }
 
